@@ -2,6 +2,7 @@ import {advancePosition} from '../web/movement.js';
 // Only the server owns roles, movement, task completion, attacks, and votes.
 export const KILL_COOLDOWN_SECONDS=10;
 export const PHANTOM_SECONDS=15;
+export const VOTING_SECONDS=60;
 export function specialRoleFor(impostor,coin=crypto.getRandomValues(new Uint8Array(1))[0]){return coin<128?(impostor?'phantom':'noisemaker'):null;}
 export const COLORS=['#fb887c','#78c9f6','#c0a0f7','#f5cc70','#80d4ab','#efa1d5','#c4d0e2','#dfb58d','#7c9bff','#e0e780','#b69ce5','#7bdad9','#f4ad79','#a9c789','#d68eb2'];
 export const MAX_PLAYERS=15;
@@ -45,7 +46,7 @@ function start(r,now){
   r.players.forEach((p,i)=>Object.assign(p,{alive:true,impostor:chosen.has(i),specialRole:null,invisibleUntil:0,noiseUsed:false,bodyAlert:null,tasks:tasksFor(i,r.round),completed:[],...spawn(i),ready:false,work:0,hold:0,target:null,latched:false,cooldown:KILL_COOLDOWN_SECONDS,meetings:1,lastStep:now,left:false}));assignSpecialRoles(r.players);
 }
 function gather(r,p,body){
-  r.inputEpoch=(r.inputEpoch||0)+1;r.phase='meeting';r.meeting={number:(r.meeting?.number||0)+1,reason:body?`${p.name} reported ${body.name}’s body.`:`${p.name} called an emergency meeting.`,votes:{},chat:[],result:null};
+  r.inputEpoch=(r.inputEpoch||0)+1;r.phase='meeting';r.meeting={remaining:VOTING_SECONDS*1000,number:(r.meeting?.number||0)+1,reason:body?`${p.name} reported ${body.name}’s body.`:`${p.name} called an emergency meeting.`,votes:{},chat:[],result:null};
   r.players.forEach((q,i)=>{q.x=550+Math.cos(i/r.players.length*Math.PI*2)*75;q.y=300+Math.sin(i/r.players.length*Math.PI*2)*75;q.work=0;q.hold=0;q.target=null;q.latched=false;q.invisibleUntil=0;q.bodyAlert=null});
 }
 export function targetFor(r,p){
@@ -88,6 +89,11 @@ function maintenance(r,now){
   const disconnected=r.players.filter(p=>!connected(p,now));
   if(['reveal','playing','meeting','results'].includes(r.phase)&&disconnected.some(p=>p.left||now-p.seen>=60000))conclude(r,'abandoned','A player left the round. Return to the lobby to play again.');
   const paused=disconnected.length>0&&['reveal','playing','meeting','results'].includes(r.phase);
+  if(r.phase==='meeting'){
+    if(!Number.isFinite(r.meeting.remaining))r.meeting.remaining=VOTING_SECONDS*1000;
+    else if(!r.paused&&!paused)r.meeting.remaining=Math.max(0,r.meeting.remaining-Math.max(0,now-r.lastTick));
+    if(!paused&&r.meeting.remaining<=0){for(const q of alive(r))if(!Object.hasOwn(r.meeting.votes,q.id))r.meeting.votes[q.id]='skip';resolve(r);r.lastTick=now;}
+  }
   if(['reveal','results'].includes(r.phase)){if(!Number.isFinite(r.phaseRemaining))r.phaseRemaining=r.phase==='reveal'?5000:3000;else if(!r.paused&&!paused)r.phaseRemaining=Math.max(0,r.phaseRemaining-Math.max(0,now-r.lastTick));}
   if(r.phase==='playing'&&!r.paused&&!paused)r.clock+=Math.min(.5,Math.max(0,(now-r.lastTick)/1000));
   if(paused!==r.paused){r.inputEpoch=(r.inputEpoch||0)+1;r.players.forEach(p=>{p.lastStep=now;p.inputAt=now;p.inputCredit=.1;p.work=0;p.hold=0});}
@@ -162,5 +168,5 @@ export function apply(r,token,command={},now=Date.now()){
 }
 export function view(r,p,now=Date.now()){
   const ended=r.phase==='ended';const me={vitals:p.specialRole==='scientist'&&r.phase==='playing'?r.players.map(q=>({name:q.name,color:q.color,alive:q.alive})):null,teammates:p.impostor?r.players.filter(q=>q.impostor&&q!==p).map(q=>q.name):[],specialRole:p.specialRole||null,invisibleFor:r.phase==='playing'?Math.max(0,(p.invisibleUntil||0)-r.clock):0,noiseUsed:!!p.noiseUsed,bodyAlert:r.phase==='playing'&&p.alive&&p.specialRole==='noisemaker'&&r.bodies.some(b=>b.id===p.bodyAlert?.id)?p.bodyAlert:null,id:p.id,slot:COLORS.indexOf(p.color),inputAck:p.inputAck||0,name:p.name,color:p.color,alive:p.alive,impostor:p.impostor,ready:p.ready,seq:p.seq,meetings:p.meetings,cooldown:Math.max(0,p.cooldown-r.clock),tasks:p.impostor?[]:p.tasks.map(i=>({id:i,name:STATIONS[i].room,done:p.completed.includes(i)})),work:p.work,action:targetFor(r,p)?.label||'Move to a task station, body, or meeting button',voted:!!r.meeting&&Object.hasOwn(r.meeting.votes,p.id)};
-  return{code:r.code,phaseSeconds:['reveal','results'].includes(r.phase)?Math.ceil((r.phaseRemaining??(r.phase==='reveal'?5000:3000))/1000):0,impostorCount:impostorCount(r.players.length),inputEpoch:r.inputEpoch||0,phase:r.phase,round:r.round,host:r.host,paused:r.paused,players:r.players.filter(q=>(q.alive||q.id===p.id||!p.alive||r.phase!=='playing')&&(r.phase!=='playing'||q.id===p.id||(q.invisibleUntil||0)<=r.clock)).map(q=>({id:q.id,name:q.name,color:q.color,x:q.x,y:q.y,alive:q.alive,ready:q.ready,connected:connected(q,now),...(ended?{impostor:q.impostor}:{})})),absent:r.players.filter(q=>!connected(q,now)).map(q=>q.name),bodies:r.bodies,me,progress:{done:crew(r).reduce((n,q)=>n+q.completed.length,0),total:r.phase==='lobby'?0:crew(r).length*3},meeting:r.meeting?{number:r.meeting.number,reason:r.meeting.reason,chat:r.meeting.chat,votedCount:Object.keys(r.meeting.votes).length,voterCount:alive(r).length,result:r.meeting.result}:null,winner:r.winner,reason:r.reason};
+  return{code:r.code,phaseSeconds:['reveal','results'].includes(r.phase)?Math.ceil((r.phaseRemaining??(r.phase==='reveal'?5000:3000))/1000):0,impostorCount:impostorCount(r.players.length),inputEpoch:r.inputEpoch||0,phase:r.phase,round:r.round,host:r.host,paused:r.paused,players:r.players.filter(q=>(q.alive||q.id===p.id||!p.alive||r.phase!=='playing')&&(r.phase!=='playing'||q.id===p.id||(q.invisibleUntil||0)<=r.clock)).map(q=>({id:q.id,name:q.name,color:q.color,x:q.x,y:q.y,alive:q.alive,ready:q.ready,connected:connected(q,now),...(ended?{impostor:q.impostor}:{})})),absent:r.players.filter(q=>!connected(q,now)).map(q=>q.name),bodies:r.bodies,me,progress:{done:crew(r).reduce((n,q)=>n+q.completed.length,0),total:r.phase==='lobby'?0:crew(r).length*3},meeting:r.meeting?{secondsLeft:Math.ceil((r.meeting.remaining??VOTING_SECONDS*1000)/1000),number:r.meeting.number,reason:r.meeting.reason,chat:r.meeting.chat,votedCount:Object.keys(r.meeting.votes).length,voterCount:alive(r).length,result:r.meeting.result}:null,winner:r.winner,reason:r.reason};
 }

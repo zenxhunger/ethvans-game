@@ -72,3 +72,10 @@ test('meeting results automatically resume after three seconds without ready vot
  r.players.forEach(p=>p.seen=end+2999);apply(r,r.players[0].token,{type:'sync',seq:r.players[0].seq+1},end+2999);assert.equal(r.phase,'results');
  r.players.forEach(p=>p.seen=end+3000);apply(r,r.players[0].token,{type:'sync',seq:r.players[0].seq+1},end+3000);assert.equal(r.phase,'playing');assert.ok(r.players.every(p=>!p.ready));
 });
+test('voting deadline fills missing votes with skip and preserves the result display time',()=>{
+ const r=setup(4);launch(r);meet(r);send(r,0,'vote',{target:r.players[1].id});
+ const remaining=r.meeting.remaining;const deadline=now+remaining;
+ for(let t=now+1000;t<deadline;t+=1000){r.players.forEach(p=>p.seen=t);apply(r,r.players[0].token,{type:'sync',seq:r.players[0].seq+1},t);}
+ r.players.forEach(p=>p.seen=deadline);apply(r,r.players[0].token,{type:'sync',seq:r.players[0].seq+1},deadline);
+ assert.equal(r.phase,'results');assert.equal(r.meeting.result.totals.skip,3);assert.equal(r.meeting.result.totals[r.players[1].id],1);assert.equal(r.phaseRemaining,3000);assert.ok(r.players.every(p=>p.alive));
+});
