@@ -7,7 +7,9 @@ A 2–4 player space impostor game. Create a room, share its link or code, and j
 - Host creates a room; friends enter their names and the room code. 3–4 players recommended.
 - Host launches. Everyone privately reads their role and clicks Ready.
 - Your view zooms in and follows your character during play, hiding distant parts of the station. Meetings return to the station view.
-- Use WASD or arrows, or the on-screen direction buttons. Hold E, Space, or Hold action to interact.
+- On separate devices, use WASD or arrows and hold E or Space to interact. On-screen controls also work.
+- On one computer, use Add player window and join each window as a different player in the same browser/profile. Keep any one game window focused: it forwards each player’s keys to their own window. Coral uses WASD / E, Azure arrows / slash, Violet IJKL / O, and Gold TFGH / Y. All windows must remain open; the browser cannot receive keyboard input while another app is focused.
+- Copied tabs cannot take over a player already open elsewhere; choose Join as a different player.
 - The impostor waits 10 seconds before the first kill, after each kill, and after a meeting.
 - Tasks take 4 seconds. Reporting, meeting calls, and attacks take 0.6 seconds.
 - Report nearby bodies or use the central meeting button. Each player gets one emergency meeting per round; body reports are unlimited.
@@ -23,6 +25,6 @@ Node 22 or newer. `npm install`, then `npm run dev` serves http://localhost:8081
 
 ## Hosting
 
-The hosted Worker uses the logical D1 binding DB in `.openai/hosting.json`, with migrations generated from `db/schema.ts`. Room state uses compare-and-swap updates to avoid overwriting simultaneous inputs. Each tab holds a private seat token in sessionStorage; credentials are never part of invite links. Roles are filtered on the server. Clients poll over HTTPS and interpolate positions. The server caps movement and uses server time for actions and cooldowns.
+The hosted Worker uses the logical D1 binding DB in `.openai/hosting.json`, with migrations generated from `db/schema.ts`. Room state uses compare-and-swap updates to avoid overwriting simultaneous inputs. Each tab holds a private seat token in sessionStorage; credentials are never part of invite links. Roles are filtered on the server. Clients batch sequenced input over HTTPS, predict their own movement immediately, reconcile server acknowledgements, and interpolate other players. Browser locks and server ownership leases prevent two windows controlling one seat. A same-origin BroadcastChannel relays shared keyboard input without sharing private seat tokens or roles. The server caps movement and uses server time for actions and cooldowns.
 
-Site access is separate from room membership: visitors must be permitted by the Site sharing setting before an invite can open. A room code admits up to four players before the round begins. There is no public room directory. Internet latency affects movement smoothness; play is intended for small casual rooms.
+Site access is separate from room membership: visitors must be permitted by the Site sharing setting before an invite can open. A room code admits up to four players before the round begins. There is no public room directory. Internet latency still affects remote players and actions; play is intended for small casual rooms.

@@ -11,7 +11,7 @@ function draw(){ctx.clearRect(0,0,1100,590);ctx.fillStyle='#0c131c';ctx.fillRect
 const positions=new Map();
 export function renderStation(state,dt){
   mode=state?.phase||'lobby';bodies=state?.bodies||[];
-  players=(state?.players||[]).map(p=>{let old=positions.get(p.id);if(!old||Math.hypot(old.x-p.x,old.y-p.y)>100||mode!=='playing')old={x:p.x,y:p.y};const blend=Math.min(1,dt*18);old.x+=(p.x-old.x)*blend;old.y+=(p.y-old.y)*blend;positions.set(p.id,old);return{...p,...old,name:p.name+(p.id===state.me.id?' · YOU':''),work:p.id===state.me.id?state.me.work:0}});
+  players=(state?.players||[]).map(p=>{let old=positions.get(p.id);if(p.predicted||!old||Math.hypot(old.x-p.x,old.y-p.y)>100||mode!=='playing')old={x:p.x,y:p.y};const blend=Math.min(1,dt*18);old.x+=(p.x-old.x)*blend;old.y+=(p.y-old.y)*blend;positions.set(p.id,old);return{...p,...old,name:p.name+(p.id===state.me.id?' · YOU':''),work:p.id===state.me.id?state.me.work:0}});
   const self=players.find(p=>p.id===state?.me.id);
   const camera=cameraFor(self,mode,canvas.width,canvas.height);
   ctx.save();

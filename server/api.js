@@ -11,9 +11,10 @@ export function api(store){return async function(request){
     let body;try{body=JSON.parse(raw)}catch{return json({error:'Invalid JSON.'},400)}
     if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'Invalid request.'},400);
     const now=Date.now();
+    const clientId=typeof body.clientId==='string'?body.clientId.slice(0,80):null;
     if(url.pathname==='/api/rooms'){
       const secret=token();let room;
-      for(let i=0;i<5;i++){const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%31]).join('');room=createRoom(code,secret,body.name,now);if(await store.create(room))return json({token:secret,state:view(room,room.players[0],now)},201)}
+      for(let i=0;i<5;i++){const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%31]).join('');room=createRoom(code,secret,body.name,now);if(clientId){room.players[0].controllerId=clientId;room.players[0].controllerSeen=now;}if(await store.create(room))return json({token:secret,state:view(room,room.players[0],now)},201)}
       throw new GameError('Could not create a room. Please try again.',503);
     }
     const match=url.pathname.match(/^\/api\/rooms\/([A-Z2-9]{6})\/(join|command)$/);if(!match)throw new GameError('Room not found. Check the six-character code.',404);
@@ -22,11 +23,11 @@ export function api(store){return async function(request){
     for(let attempt=0;attempt<12;attempt++){
       const stored=await store.get(code);if(!stored||stored.room.expires<now)throw new GameError('This room does not exist or has expired. Create a new one.',404);
       const r=stored.room;let state;
-      if(match[2]==='join'){const p=addPlayer(r,secret,body.name,now);r.updated=now;r.expires=now+7200000;state=view(r,p,now)}else state=apply(r,secret,body,now);
+      if(match[2]==='join'){const p=addPlayer(r,secret,body.name,now);if(clientId){p.controllerId=clientId;p.controllerSeen=now;}r.updated=now;r.expires=now+7200000;state=view(r,p,now)}else state=apply(r,secret,body,now);
       if(await store.save(code,r,stored.version))return json(match[2]==='join'?{token:secret,state}:state);
     }
     throw new GameError('The station is busy. Reconnecting…',503);
-  }catch(e){if(!(e instanceof GameError))console.error('Room API error',e);return json({error:e instanceof GameError?e.message:'Connection problem. Please try again.'},e.status||500)}
+  }catch(e){if(!(e instanceof GameError))console.error('Room API error',e);return json({error:e instanceof GameError?e.message:'Connection problem. Please try again.',...(e.code?{code:e.code}:{})},e.status||500)}
 }}
 export class MemoryStore{
   rooms=new Map();

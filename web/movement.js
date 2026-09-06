@@ -1,0 +1,37 @@
+export const MOVE_SPEED = 155;
+export const EMPTY_INPUT = Object.freeze({x:0,y:0,action:false});
+export function advancePosition(position, input, seconds) {
+  const x = Math.max(-1,Math.min(1,Number(input?.x)||0));
+  const y = Math.max(-1,Math.min(1,Number(input?.y)||0));
+  const length = Math.max(1,Math.hypot(x,y));
+  return {
+    x: Math.max(65,Math.min(1035,position.x+x/length*MOVE_SPEED*seconds)),
+    y: Math.max(65,Math.min(530,position.y+y/length*MOVE_SPEED*seconds)),
+  };
+}
+export class PredictedMovement {
+  constructor(){this.state=null;this.pending=[];this.nextId=0;this.epoch=null;this.position=null;}
+  receive(state) {
+    const epoch=[state.code,state.round,state.inputEpoch,state.phase,state.paused,state.me.alive,state.me.id].join(':');
+    if(this.epoch!==epoch){this.pending=[];this.epoch=epoch;}
+    this.state=state;this.nextId=Math.max(this.nextId,state.me.inputAck||0);
+    this.pending=this.pending.filter(s=>s.id>(state.me.inputAck||0));
+    const self=state.players.find(p=>p.id===state.me.id);
+    this.position=self?{x:self.x,y:self.y}:null;
+    if(this.position)for(const sample of this.pending)this.position=advancePosition(this.position,sample,sample.dt);
+  }
+  step(input,seconds) {
+    if(!this.position||this.state?.phase!=='playing'||this.state.paused)return;
+    // Stop predicting during a long outage rather than let the player drift away.
+    if(this.pending.reduce((n,s)=>n+s.dt,0)>=.7)return;
+    const dt=Math.min(.05,Math.max(0,seconds));if(!dt)return;
+    const sample={id:++this.nextId,dt:Math.round(dt*100000)/100000,x:input.x,y:input.y,action:!!input.action};
+    this.pending.push(sample);this.position=advancePosition(this.position,sample,sample.dt);
+  }
+  packet(){return{inputEpoch:this.state?.inputEpoch||0,samples:this.pending.slice(0,40)};}
+  rendered(){
+    if(!this.state||!this.position)return this.state;
+    return{...this.state,players:this.state.players.map(p=>p.id===this.state.me.id?{...p,...this.position,predicted:true}:p)};
+  }
+  reset(){this.pending=[];this.epoch=null;this.position=null;this.state=null;}
+}
