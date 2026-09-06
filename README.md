@@ -1,12 +1,13 @@
 # Orbit
 
-A 2–4 player space impostor game. Create a room, share its link or code, and join from separate screens. Each player sees only their own role and tasks. The original shared-keyboard version is available at `/local.html`.
+A 2–4 player space impostor game. Create a room, share its link or code, and join from separate screens. Computers and mobile phones can mix in the same room, with up to four players total. Each player sees only their own role and tasks. The original shared-keyboard version is available at `/local.html`.
 
 ## Play
 
 - Host creates a room; friends enter their names and the room code. 3–4 players recommended.
 - Host launches. Everyone privately reads their role and clicks Ready.
 - Your view zooms in and follows your character during play, hiding distant parts of the station. Meetings return to the station view.
+- On phones, open the public invite in Safari or Chrome, enter your own name, and join the room. Drag the movement stick with one thumb and hold the action button with the other. Touch controls stay on screen in portrait and landscape. Keep the game open during the round. The Share to phone button shares the room link (or copies it when native sharing is unavailable).
 - On separate devices, use WASD or arrows and hold E or Space to interact. On-screen controls also work.
 - On one computer, use Add player tab and join each window as a different player in the same browser/profile. For multiple monitors, open the game in Chrome, Edge, or Safari, drag the new tab out of the tab bar, and move its window to the other screen. Embedded preview tabs cannot be detached by the website. Keep any one game window focused: it forwards each player’s keys to their own window. Coral uses WASD / E, Azure arrows / slash, Violet IJKL / O, and Gold TFGH / Y. All windows must remain open; the browser cannot receive keyboard input while another app is focused.
 - Copied tabs cannot take over a player already open elsewhere; choose Join as a different player.

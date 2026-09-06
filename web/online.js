@@ -1,3 +1,4 @@
+import {TouchStick} from './touch.js';
 import {renderStation} from './renderer.js';
 import {PredictedMovement,EMPTY_INPUT} from './movement.js';
 import {LocalKeyboard,KEY_SETS} from './input.js';
@@ -5,6 +6,7 @@ import {acquireSeatLock,savedSeatForRoom} from './seat.js';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let session=null,state=null,seq=0,keys={},busy=false,pending=[],viewKey='',running=false,failures=0,modal=false,lastFrame=0,chatSignature='',pollTimer,seatLock=null,lastRequest=0;
 const clientId=crypto.randomUUID(),movement=new PredictedMovement();
+const touchDevice=matchMedia('(pointer: coarse), (max-width: 700px)'),stick=new TouchStick();
 const keyboard=new LocalKeyboard({clientId,onChange:updateControlGuide,onFrame:(input,dt)=>{
   if(running&&state?.phase==='playing'&&!state.paused&&!modal&&!failures)movement.step(input,dt);
   else if(running)movement.step(EMPTY_INPUT,dt);
@@ -16,12 +18,12 @@ try{session=JSON.parse(sessionStorage.getItem('orbit-seat')||'null');seq=session
 function error(message){$('#error').textContent=message;$('#error').hidden=!message}
 function connection(message){$('#connection').textContent=message;$('#connection').hidden=!message}
 function save(){try{if(session)sessionStorage.setItem('orbit-seat',JSON.stringify({...session,seq}));else sessionStorage.removeItem('orbit-seat')}catch{}}
-function panel(html){$('#overlay').innerHTML=`<div class="panel">${html}</div>`;keyboard.release();keys={}}
+function panel(html){$('#overlay').innerHTML=`<div class="panel">${html}</div>`;keyboard.release();resetStick();keys={}}
 function home(){
   seatLock?.release();seatLock=null;keyboard.setSeat(null);movement.reset();
-  state=null;viewKey='';session=null;save();clearTimeout(pollTimer);running=false;pending=[];modal=false;$('#leave').hidden=true;$('#private-panel').hidden=true;$('#touch-controls').hidden=true;$('#phase').textContent='PRE-FLIGHT';$('#room-label').textContent='';$('#taskCount').textContent='—';$('#progress').style.width='0%';$('#identity').textContent='SEPARATE SCREENS. SAME GAME.';$('#action-hint').textContent='Create a room and send the invite to your friends.';connection('');updateControlGuide();
+  document.body.dataset.phase='home';state=null;viewKey='';session=null;save();clearTimeout(pollTimer);running=false;pending=[];modal=false;$('#leave').hidden=true;$('#private-panel').hidden=true;$('#touch-controls').hidden=true;$('#phase').textContent='PRE-FLIGHT';$('#room-label').textContent='';$('#taskCount').textContent='—';$('#progress').style.width='0%';$('#identity').textContent='SEPARATE SCREENS. SAME GAME.';$('#action-hint').textContent='Create a room and send the invite to your friends.';connection('');updateControlGuide();
   const code=new URLSearchParams(location.search).get('room')||'';
-  panel(`<span class="tag">BRING YOUR CREW</span><h2>Play together, wherever.</h2><p>Each friend opens the game on their own screen. One secret impostor. Finish your tasks or vote them out.</p><form id="room-form" class="room-form"><label for="name">Your name</label><input id="name" name="name" maxlength="18" autocomplete="nickname" placeholder="What should your crew call you?" required><div class="form-row"><button class="primary" id="create" type="submit">Create a room →</button></div><div class="divider">OR JOIN YOUR FRIENDS</div><label for="code">Room code</label><div class="form-row"><input id="code" name="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123" value="${esc(code.toUpperCase())}"><button class="secondary" id="join" type="button">Join room</button></div></form><p class="note">2–4 players · 3–4 recommended<br>Use the keyboard or on-screen controls. Discuss in meeting chat.</p>`);
+  panel(`<span class="tag">BRING YOUR CREW</span><h2>Play together, wherever.</h2><p>Computers and phones play in the same room. Each person opens this link on their own device, enters a name, and joins with the room code. No app download needed.</p><form id="room-form" class="room-form"><label for="name">Your name</label><input id="name" name="name" maxlength="18" autocomplete="nickname" placeholder="What should your crew call you?" required><div class="form-row"><button class="primary" id="create" type="submit">Create a room →</button></div><div class="divider">OR JOIN YOUR FRIENDS</div><label for="code">Room code</label><div class="form-row"><input id="code" name="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123" value="${esc(code.toUpperCase())}"><button class="secondary" id="join" type="button">Join room</button></div></form><p class="note">2–4 players · 3–4 recommended<br>Computer: keyboard · Phone: touch controls<br>Each player has their own view and private role.</p>`);
   $('#room-form').onsubmit=e=>{e.preventDefault();enter(e.submitter?.id!=='create'&&!!$('#code').value.trim())};$('#join').onclick=()=>enter(true);$('#code').addEventListener('input',e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z2-9]/g,''));
 }
 async function enter(join){
@@ -51,6 +53,8 @@ function roster(){return state.players.map(p=>`<div class="roster-item"><i class
 function invite(){const u=new URL(location.href);u.search=`?room=${state.code}`;return u.href}
 function render(){
   if(!state||modal)return;
+  document.body.dataset.phase=state.phase;
+  $('#touch-action').textContent=state.me.cooldown>0&&state.me.impostor?`Attack in ${Math.ceil(state.me.cooldown)}s`:state.me.action?.startsWith('Move to')?'Hold action':`Hold: ${state.me.action}`;
   keyboard.setSeat({code:state.code,id:state.me.id,name:state.me.name,slot:state.me.slot??['#fb887c','#78c9f6','#c0a0f7','#f5cc70'].indexOf(state.me.color)});
   updateControlGuide();const host=state.me.id===state.host;const key=[state.phase,state.round,state.me.id,state.me.alive,state.paused,state.me.ready,state.me.voted,host].join(':');
   $('#leave').hidden=false;$('#phase').textContent={lobby:'CREW LOBBY',reveal:'ROLE REVEAL',playing:'IN ORBIT',meeting:'CREW MEETING',results:'VOTE RESULTS',ended:'ROUND COMPLETE'}[state.phase];$('#room-label').textContent=` / ${state.code}`;$('#taskCount').textContent=state.progress.total?`${state.progress.done}/${state.progress.total}`:'—';$('#progress').style.width=(state.progress.total?state.progress.done/state.progress.total*100:0)+'%';
@@ -60,7 +64,8 @@ function render(){
   if(key!==viewKey){const chatDraft=$('#chat-input')?.value||'';viewKey=key;chatSignature='';
     if(state.paused){panel('<span class="tag">HOLDING THE STATION</span><h2>Waiting for the crew.</h2><p id="absent"></p><p>Movement and attacks are paused. Your seat reconnects automatically. After 60 seconds away, the round ends so nobody gets stuck.</p>')}
     else if(state.phase==='lobby'){
-      panel(`<span class="tag">INVITE YOUR FRIENDS</span><h2>Your crew is assembling.</h2><div class="invite-bar"><div class="room-code">${state.code}</div><button class="secondary" id="copy">Copy invite</button><a class="secondary" id="add-window" href="${esc(invite())}" target="_blank" rel="noopener noreferrer">Add player tab ↗</a></div><div class="copy-feedback" id="copied" role="status"></div><div id="roster" class="roster"></div>${host?'<button class="primary" id="start">Launch round →</button>':'<p class="ready-note">The host will launch when everyone is here.</p>'}<p class="note">Each tab controls a different player. For another monitor, drag the new tab out of the tab bar, then move its window.<br>Using the in-app preview? Open this game in Chrome, Edge, or Safari first. Keep all players in the same browser and profile.</p>`);
+      panel(`<span class="tag">INVITE YOUR FRIENDS</span><h2>Your crew is assembling.</h2><div class="invite-bar"><div class="room-code">${state.code}</div><button class="secondary" id="copy">Copy invite</button><button class="secondary" id="share">Share to phone</button><a class="secondary" id="add-window" href="${esc(invite())}" target="_blank" rel="noopener noreferrer">Add player tab ↗</a></div><div class="copy-feedback" id="copied" role="status"></div><div id="roster" class="roster"></div>${host?'<button class="primary" id="start">Launch round →</button>':'<p class="ready-note">The host will launch when everyone is here.</p>'}<p class="note">On a phone, open the invite in Safari or Chrome and join with your own name. Phones use a movement stick and action button.<br>Each tab controls a different player. For another monitor, drag the new tab out of the tab bar, then move its window.<br>Using the in-app preview? Open this game in Chrome, Edge, or Safari first. For a shared keyboard, keep those computer windows in the same browser and profile.</p>`);
+      $('#share').onclick=async()=>{if(navigator.share){try{await navigator.share({title:'Join my Orbit crew',text:`Join room ${state.code}`,url:invite()});return}catch(e){if(e.name==='AbortError')return}}$('#copy').click();};
       $('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(invite());$('#copied').textContent='Invite link copied!'}catch{$('#copied').textContent=`Share this link: ${invite()}`}};if($('#start'))$('#start').onclick=()=>command('start');
     }else if(state.phase==='reveal'){
       panel(`<span class="tag">FOR YOUR EYES ONLY / ${esc(state.me.name)}</span><h2 style="color:${state.me.impostor?'#fb887c':'#d7f985'}">${state.me.impostor?'You’re the impostor.':'You’re a crewmate.'}</h2><p>${state.me.impostor?'Eliminate every crewmate without being voted out. Hold your action key near a crewmate to attack. There is a 10-second cooldown. You can fake tasks.':'Finish your three tasks. Report bodies and use the central button to call a meeting. Vote out the impostor to win.'}</p>${!state.me.impostor?`<div class="task-list" style="justify-content:center">${state.me.tasks.map(t=>`<span class="task-item">${t.name}</span>`).join('')}</div>`:''}<p>${esc(controlText())}<br>Each window follows its own player.</p><button class="primary" id="ready" ${state.me.ready?'disabled':''}>${state.me.ready?'Waiting for your crew…':'Ready to play →'}</button><div id="ready-count" class="ready-note"></div>`);$('#ready').onclick=()=>command('ready');
@@ -86,6 +91,7 @@ function render(){
 }
 $('#leave').onclick=()=>{modal=true;keys={};panel('<h2>Leave this room?</h2><p>Leaving an active round ends it for everyone. You can rejoin the lobby for the next round.</p><button class="secondary" id="stay">Keep playing</button> <button class="primary" id="confirm-leave">Leave room</button>');$('#stay').onclick=()=>{modal=false;viewKey='';render()};$('#confirm-leave').onclick=()=>{modal=false;command('leave')}};
 function controlText(){
+  if(touchDevice.matches)return 'Drag the movement stick · Hold the action button';
   if(!state)return 'WASD / arrow keys · Hold E / Space';
   const slot=keyboard.seat?.slot||0;
   return keyboard.shared()?`${KEY_SETS[slot].label} — your controls`:'WASD / arrow keys · Hold E / Space';
@@ -95,9 +101,9 @@ function updateControlGuide(){
   guide.hidden=!state;
   if(!state){$('#focus-help').hidden=true;return;}
   const members=keyboard.members();
-  const html=keyboard.shared()?`<strong>One keyboard · ${members.length} players on this computer</strong><span>Focus any of these Orbit windows. ${members.map(p=>`${esc(p.name)}: <b>${KEY_SETS[p.slot].label}</b>`).join(' · ')}</span>`:`<strong>You control ${esc(state.me.name)}</strong><span>${esc(controlText())}. For a shared keyboard, join the same room in another window of this browser.</span>`;
+  const html=keyboard.shared()?`<strong>One keyboard · ${members.length} players on this computer</strong><span>Focus any of these Orbit windows. ${members.map(p=>`${esc(p.name)}: <b>${KEY_SETS[p.slot].label}</b>`).join(' · ')}</span>`:`<strong>You control ${esc(state.me.name)}</strong><span>${esc(controlText())}. ${touchDevice.matches?'Computers and phones can join this room together.':'For a shared keyboard, join this room in another window of this browser.'}</span>`;
   if(guide.innerHTML!==html)guide.innerHTML=html;
-  $('#focus-help').hidden=state.phase!=='playing'||document.hasFocus()||(keyboard.shared()&&performance.now()-keyboard.lastRemote<250);
+  $('#focus-help').hidden=touchDevice.matches||state.phase!=='playing'||document.hasFocus()||(keyboard.shared()&&performance.now()-keyboard.lastRemote<250);
 }
 function seatConflict(message){
   running=false;clearTimeout(pollTimer);keyboard.setSeat(null);movement.reset();seatLock?.release();seatLock=null;viewKey='';
@@ -125,6 +131,14 @@ document.addEventListener('focusin',e=>{if(editable(e.target))keyboard.release()
 $('#game').addEventListener('pointerdown',()=>$('#game').focus({preventScroll:true}));
 $('#focus-game').onclick=()=>{$('#game').focus({preventScroll:true});updateControlGuide();};
 document.querySelectorAll('[data-key]').forEach(b=>{b.addEventListener('pointerdown',e=>{e.preventDefault();$('#game').focus({preventScroll:true});b.setPointerCapture(e.pointerId);keyboard.touch[b.dataset.key]=true;});for(const type of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(type,()=>delete keyboard.touch[b.dataset.key]);});
+const stickElement=$('#joystick'),knob=$('#stick-knob');
+function resetStick(){stick.reset();knob.style.transform='translate(0px,0px)';for(const key of ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'])delete keyboard.touch[key];}
+function moveStick(e){const r=stickElement.getBoundingClientRect();const result=stick.move(e.pointerId,e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2,r.width*.32);if(!result)return;e.preventDefault();Object.assign(keyboard.touch,result.input);knob.style.transform=`translate(${result.x}px,${result.y}px)`;}
+stickElement.addEventListener('pointerdown',e=>{if(!stick.start(e.pointerId))return;e.preventDefault();stickElement.setPointerCapture(e.pointerId);moveStick(e);});
+stickElement.addEventListener('pointermove',moveStick);
+for(const event of ['pointerup','pointercancel','lostpointercapture'])stickElement.addEventListener(event,e=>{if(stick.end(e.pointerId))resetStick();});
+window.addEventListener('blur',resetStick);document.addEventListener('visibilitychange',resetStick);
+touchDevice.addEventListener('change',updateControlGuide);
 const inputTimer=setInterval(()=>keyboard.tick(document.hasFocus()&&!document.hidden),16);
 const presenceTimer=setInterval(()=>{keyboard.announce();updateControlGuide();},1000);
 window.addEventListener('pagehide',()=>{
