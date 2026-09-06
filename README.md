@@ -1,0 +1,26 @@
+# Orbit
+
+A 2–4 player space impostor game. Create a room, share its link or code, and join from separate screens. Each player sees only their own role and tasks. The original shared-keyboard version is available at `/local.html`.
+
+## Play
+
+- Host creates a room; friends enter their names and the room code. 3–4 players recommended.
+- Host launches. Everyone privately reads their role and clicks Ready.
+- Use WASD or arrows, or the on-screen direction buttons. Hold E, Space, or Hold action to interact.
+- Tasks take 4 seconds. Reporting, meeting calls, and attacks take 0.6 seconds.
+- Report nearby bodies or use the central meeting button. Each player gets one emergency meeting per round; body reports are unlimited.
+- Discuss in meeting chat, then vote once. Ties and skips eject nobody.
+- Crewmates win by completing all tasks (including ghost tasks) or ejecting the impostor. The impostor must eliminate every living crewmate.
+- Brief disconnects pause play. Refreshing the same tab restores its seat. After a 60-second absence the round ends; the remaining crew can return to the lobby. Rooms expire after two inactive hours.
+
+## Development
+
+Node 22 or newer. `npm install`, then `npm run dev` serves http://localhost:8081. Other devices on the same network can use this computer's LAN address and port 8081. The local server uses transient in-memory rooms; restarting it clears those rooms. Do not use the old Python static server for multiplayer.
+
+`npm test` covers the shared-keyboard game and authoritative multiplayer rules, API concurrency, session authentication, private snapshots, reconnects, and SQLite-backed D1 queries. `npm run build` produces the Worker and static client in `dist`.
+
+## Hosting
+
+The hosted Worker uses the logical D1 binding DB in `.openai/hosting.json`, with migrations generated from `db/schema.ts`. Room state uses compare-and-swap updates to avoid overwriting simultaneous inputs. Each tab holds a private seat token in sessionStorage; credentials are never part of invite links. Roles are filtered on the server. Clients poll over HTTPS and interpolate positions. The server caps movement and uses server time for actions and cooldowns.
+
+Site access is separate from room membership: visitors must be permitted by the Site sharing setting before an invite can open. A room code admits up to four players before the round begins. There is no public room directory. Internet latency affects movement smoothness; play is intended for small casual rooms.
