@@ -8,7 +8,7 @@ A 2–4 player space impostor game. Create a room, share its link or code, and j
 - Host launches. Everyone privately reads their role and clicks Ready.
 - Your view zooms in and follows your character during play, hiding distant parts of the station. Meetings return to the station view.
 - On separate devices, use WASD or arrows and hold E or Space to interact. On-screen controls also work.
-- On one computer, use Add player window and join each window as a different player in the same browser/profile. Keep any one game window focused: it forwards each player’s keys to their own window. Coral uses WASD / E, Azure arrows / slash, Violet IJKL / O, and Gold TFGH / Y. All windows must remain open; the browser cannot receive keyboard input while another app is focused.
+- On one computer, use Add player tab and join each window as a different player in the same browser/profile. For multiple monitors, open the game in Chrome, Edge, or Safari, drag the new tab out of the tab bar, and move its window to the other screen. Embedded preview tabs cannot be detached by the website. Keep any one game window focused: it forwards each player’s keys to their own window. Coral uses WASD / E, Azure arrows / slash, Violet IJKL / O, and Gold TFGH / Y. All windows must remain open; the browser cannot receive keyboard input while another app is focused.
 - Copied tabs cannot take over a player already open elsewhere; choose Join as a different player.
 - The impostor waits 10 seconds before the first kill, after each kill, and after a meeting.
 - Tasks take 4 seconds. Reporting, meeting calls, and attacks take 0.6 seconds.
