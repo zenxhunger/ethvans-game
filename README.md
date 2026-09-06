@@ -6,6 +6,7 @@ A 2–4 player space impostor game. Create a room, share its link or code, and j
 
 - Host creates a room; friends enter their names and the room code. 3–4 players recommended.
 - Host launches. Everyone privately reads their role and clicks Ready.
+- Your view zooms in and follows your character during play, hiding distant parts of the station. Meetings return to the station view.
 - Use WASD or arrows, or the on-screen direction buttons. Hold E, Space, or Hold action to interact.
 - Tasks take 4 seconds. Reporting, meeting calls, and attacks take 0.6 seconds.
 - Report nearby bodies or use the central meeting button. Each player gets one emergency meeting per round; body reports are unlimited.

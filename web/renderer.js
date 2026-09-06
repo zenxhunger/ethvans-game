@@ -1,3 +1,4 @@
+import {cameraFor} from './camera.js';
 const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d');
 const specs=[{name:'Coral',color:'#fb887c'},{name:'Azure',color:'#78c9f6'},{name:'Violet',color:'#c0a0f7'},{name:'Gold',color:'#f5cc70'}];
 const stations=[{x:190,y:135,room:'NAVIGATION'},{x:910,y:135,room:'ELECTRICAL'},{x:190,y:455,room:'MED BAY'},{x:910,y:455,room:'ENGINE ROOM'},{x:550,y:100,room:'COMMS'}];
@@ -11,8 +12,14 @@ const positions=new Map();
 export function renderStation(state,dt){
   mode=state?.phase||'lobby';bodies=state?.bodies||[];
   players=(state?.players||[]).map(p=>{let old=positions.get(p.id);if(!old||Math.hypot(old.x-p.x,old.y-p.y)>100||mode!=='playing')old={x:p.x,y:p.y};const blend=Math.min(1,dt*18);old.x+=(p.x-old.x)*blend;old.y+=(p.y-old.y)*blend;positions.set(p.id,old);return{...p,...old,name:p.name+(p.id===state.me.id?' · YOU':''),work:p.id===state.me.id?state.me.work:0}});
+  const self=players.find(p=>p.id===state?.me.id);
+  const camera=cameraFor(self,mode,canvas.width,canvas.height);
+  ctx.save();
+  ctx.scale(camera.zoom,camera.zoom);
+  ctx.translate(-camera.x,-camera.y);
   draw();
   if(state?.phase==='playing'){
     for(const t of state.me.tasks.filter(t=>!t.done)){const s=stations[t.id];ctx.strokeStyle='#d7f985';ctx.lineWidth=2;ctx.beginPath();ctx.arc(s.x,s.y,37,0,Math.PI*2);ctx.stroke();ctx.lineWidth=1;}
   }
+  ctx.restore();
 }
