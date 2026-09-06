@@ -4,6 +4,8 @@ A 2–4 player space impostor game. Create a room, share its link or code, and j
 
 The expanded online station is 1800 × 1000 units, with Reactor, Security, Storage, Oxygen, Shields, and Cargo Bay added to the original five task rooms. Three tasks per crewmate rotate across the whole station each round; the close-up exploration view is preserved. The rooms are separated by solid walls and connected by winding corridors. Movement slides along walls; attacks, reports, and task interactions require an unobstructed passage. Other players and bodies are hidden behind walls during play. Existing positions outside the new floor plan recover to the nearest safe floor. The original local-only game keeps its classic map.
 
+Each player independently has a 50% chance of a special role each online round. Phantom impostors become invisible to all other players for 15 seconds after each kill. Living Noisemaker crewmates get one private arrow to the next killed player’s body; the arrow clears at a meeting and cannot trigger again that round. Meetings cancel Phantom invisibility. Standard roles have no special ability.
+
 ## Play
 
 - Host creates a room; friends enter their names and the room code. 3–4 players recommended.

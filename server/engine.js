@@ -1,6 +1,8 @@
 import {advancePosition} from '../web/movement.js';
 // Only the server owns roles, movement, task completion, attacks, and votes.
 export const KILL_COOLDOWN_SECONDS=10;
+export const PHANTOM_SECONDS=15;
+export function specialRoleFor(impostor,coin=crypto.getRandomValues(new Uint8Array(1))[0]){return coin<128?(impostor?'phantom':'noisemaker'):null;}
 export const COLORS=['#fb887c','#78c9f6','#c0a0f7','#f5cc70'];
 import {STATIONS,tasksFor,clearPassage} from '../web/map.js';
 export {STATIONS};
@@ -32,11 +34,11 @@ function start(r,now){
   if(r.players.some(p=>!connected(p,now)))fail('Wait for everyone to reconnect, or remove absent players.');
   const chosen=crypto.getRandomValues(new Uint32Array(1))[0]%r.players.length;
   r.round++;r.inputEpoch=(r.inputEpoch||0)+1;r.phase='reveal';r.bodies=[];r.meeting=null;r.clock=0;r.winner=null;r.reason='';r.meetingLock=8;r.paused=false;
-  r.players.forEach((p,i)=>Object.assign(p,{alive:true,impostor:i===chosen,tasks:tasksFor(i,r.round),completed:[],x:460+i*60,y:350,ready:false,work:0,hold:0,target:null,latched:false,cooldown:KILL_COOLDOWN_SECONDS,meetings:1,lastStep:now,left:false}));
+  r.players.forEach((p,i)=>Object.assign(p,{alive:true,impostor:i===chosen,specialRole:specialRoleFor(i===chosen),invisibleUntil:0,noiseUsed:false,bodyAlert:null,tasks:tasksFor(i,r.round),completed:[],x:460+i*60,y:350,ready:false,work:0,hold:0,target:null,latched:false,cooldown:KILL_COOLDOWN_SECONDS,meetings:1,lastStep:now,left:false}));
 }
 function gather(r,p,body){
   r.inputEpoch=(r.inputEpoch||0)+1;r.phase='meeting';r.meeting={number:(r.meeting?.number||0)+1,reason:body?`${p.name} reported ${body.name}’s body.`:`${p.name} called an emergency meeting.`,votes:{},chat:[],result:null};
-  r.players.forEach((q,i)=>{q.x=550+Math.cos(i/r.players.length*Math.PI*2)*75;q.y=300+Math.sin(i/r.players.length*Math.PI*2)*75;q.work=0;q.hold=0;q.target=null;q.latched=false});
+  r.players.forEach((q,i)=>{q.x=550+Math.cos(i/r.players.length*Math.PI*2)*75;q.y=300+Math.sin(i/r.players.length*Math.PI*2)*75;q.work=0;q.hold=0;q.target=null;q.latched=false;q.invisibleUntil=0;q.bodyAlert=null});
 }
 export function targetFor(r,p){
   if(p.alive){
@@ -60,7 +62,7 @@ function move(r,p,input,dt){
   if(p.latched)return;p.hold+=dt;if(p.hold<.6)return;p.latched=true;
   if(t.kind==='report'){gather(r,p,t.body);return}
   if(t.kind==='meeting'&&p.meetings&&r.clock>=r.meetingLock){p.meetings--;gather(r,p);return}
-  if(t.kind==='kill'&&r.clock>=p.cooldown){t.victim.alive=false;t.victim.work=0;r.bodies.push({id:t.victim.id,name:t.victim.name,color:t.victim.color,x:t.victim.x,y:t.victim.y});p.cooldown=r.clock+KILL_COOLDOWN_SECONDS;checkWin(r)}
+  if(t.kind==='kill'&&r.clock>=p.cooldown){t.victim.alive=false;t.victim.work=0;r.bodies.push({id:t.victim.id,name:t.victim.name,color:t.victim.color,x:t.victim.x,y:t.victim.y});p.cooldown=r.clock+KILL_COOLDOWN_SECONDS;if(p.specialRole==='phantom')p.invisibleUntil=r.clock+PHANTOM_SECONDS;for(const q of r.players){if(q.alive&&!q.impostor&&q.specialRole==='noisemaker'&&!q.noiseUsed){q.noiseUsed=true;q.bodyAlert={id:t.victim.id,x:t.victim.x,y:t.victim.y};}}checkWin(r)}
 }
 function resolve(r){
   if(!alive(r).every(p=>Object.hasOwn(r.meeting.votes,p.id)))return;
@@ -119,7 +121,7 @@ export function apply(r,token,command={},now=Date.now()){
   }
   else if(type==='lobby'){
     if(r.phase!=='ended')fail('Finish the current round first.');if(p.id!==r.host)fail('Only the host can return everyone to the lobby.',403);
-    r.phase='lobby';r.players=r.players.filter(q=>connected(q,now));r.players.forEach(q=>Object.assign(q,{alive:true,impostor:false,tasks:[],completed:[],ready:false,work:0}));r.winner=null;r.meeting=null;r.bodies=[];r.paused=false;
+    r.phase='lobby';r.players=r.players.filter(q=>connected(q,now));r.players.forEach(q=>Object.assign(q,{alive:true,impostor:false,specialRole:null,invisibleUntil:0,noiseUsed:false,bodyAlert:null,tasks:[],completed:[],ready:false,work:0}));r.winner=null;r.meeting=null;r.bodies=[];r.paused=false;
   }
   else if(type==='remove'){
     if(r.phase!=='lobby'||p.id!==r.host)fail('Only the host can remove players in the lobby.',403);
@@ -153,6 +155,6 @@ export function apply(r,token,command={},now=Date.now()){
   p.lastStep=now;r.updated=now;r.expires=now+7200000;return view(r,p,now);
 }
 export function view(r,p,now=Date.now()){
-  const ended=r.phase==='ended';const me={id:p.id,slot:COLORS.indexOf(p.color),inputAck:p.inputAck||0,name:p.name,color:p.color,alive:p.alive,impostor:p.impostor,ready:p.ready,seq:p.seq,meetings:p.meetings,cooldown:Math.max(0,p.cooldown-r.clock),tasks:p.impostor?[]:p.tasks.map(i=>({id:i,name:STATIONS[i].room,done:p.completed.includes(i)})),work:p.work,action:targetFor(r,p)?.label||'Move to a task station, body, or meeting button',voted:!!r.meeting&&Object.hasOwn(r.meeting.votes,p.id)};
-  return{code:r.code,inputEpoch:r.inputEpoch||0,phase:r.phase,round:r.round,host:r.host,paused:r.paused,players:r.players.filter(q=>q.alive||q.id===p.id||!p.alive||r.phase!=='playing').map(q=>({id:q.id,name:q.name,color:q.color,x:q.x,y:q.y,alive:q.alive,ready:q.ready,connected:connected(q,now),...(ended?{impostor:q.impostor}:{})})),absent:r.players.filter(q=>!connected(q,now)).map(q=>q.name),bodies:r.bodies,me,progress:{done:crew(r).reduce((n,q)=>n+q.completed.length,0),total:r.phase==='lobby'?0:crew(r).length*3},meeting:r.meeting?{number:r.meeting.number,reason:r.meeting.reason,chat:r.meeting.chat,votedCount:Object.keys(r.meeting.votes).length,voterCount:alive(r).length,result:r.meeting.result}:null,winner:r.winner,reason:r.reason};
+  const ended=r.phase==='ended';const me={specialRole:p.specialRole||null,invisibleFor:r.phase==='playing'?Math.max(0,(p.invisibleUntil||0)-r.clock):0,noiseUsed:!!p.noiseUsed,bodyAlert:r.phase==='playing'&&p.alive&&p.specialRole==='noisemaker'&&r.bodies.some(b=>b.id===p.bodyAlert?.id)?p.bodyAlert:null,id:p.id,slot:COLORS.indexOf(p.color),inputAck:p.inputAck||0,name:p.name,color:p.color,alive:p.alive,impostor:p.impostor,ready:p.ready,seq:p.seq,meetings:p.meetings,cooldown:Math.max(0,p.cooldown-r.clock),tasks:p.impostor?[]:p.tasks.map(i=>({id:i,name:STATIONS[i].room,done:p.completed.includes(i)})),work:p.work,action:targetFor(r,p)?.label||'Move to a task station, body, or meeting button',voted:!!r.meeting&&Object.hasOwn(r.meeting.votes,p.id)};
+  return{code:r.code,inputEpoch:r.inputEpoch||0,phase:r.phase,round:r.round,host:r.host,paused:r.paused,players:r.players.filter(q=>(q.alive||q.id===p.id||!p.alive||r.phase!=='playing')&&(r.phase!=='playing'||q.id===p.id||(q.invisibleUntil||0)<=r.clock)).map(q=>({id:q.id,name:q.name,color:q.color,x:q.x,y:q.y,alive:q.alive,ready:q.ready,connected:connected(q,now),...(ended?{impostor:q.impostor}:{})})),absent:r.players.filter(q=>!connected(q,now)).map(q=>q.name),bodies:r.bodies,me,progress:{done:crew(r).reduce((n,q)=>n+q.completed.length,0),total:r.phase==='lobby'?0:crew(r).length*3},meeting:r.meeting?{number:r.meeting.number,reason:r.meeting.reason,chat:r.meeting.chat,votedCount:Object.keys(r.meeting.votes).length,voterCount:alive(r).length,result:r.meeting.result}:null,winner:r.winner,reason:r.reason};
 }
