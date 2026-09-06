@@ -30,3 +30,12 @@
 .online #overlay{align-items:flex-start}.online .panel{min-width:0;max-width:100%;margin:auto 0}
 .online .game-top{letter-spacing:0;gap:6px}.online .game-top>div:first-child{min-width:0}.online .game-top #room-label{display:block}.online .game-top .text-btn{font-size:12px;white-space:nowrap}
 }
+
+.input-choice{display:flex!important;align-items:center;justify-content:flex-end;gap:10px;margin:8px 0!important;font-size:14px}.input-choice select{background:#18272d;color:#f1f8f0;border:1px solid #61787c;border-radius:6px;padding:10px;font:inherit;min-height:44px}
+.online[data-controls="keyboard"] .joystick{display:none}.online[data-controls="keyboard"] .dpad{display:grid}
+.online[data-controls="keyboard"] .touch-controls{position:static;pointer-events:auto;background:none;border:0;margin:16px 0;padding:0;align-items:end}
+.online[data-controls="keyboard"][data-phase="playing"] main{padding-bottom:0}
+.online[data-controls="touch"] .joystick{display:block}.online[data-controls="touch"] .dpad{display:none}
+.online[data-controls="touch"] .touch-controls{position:fixed;z-index:20;bottom:0;left:0;right:0;margin:0;padding:10px 18px max(10px,env(safe-area-inset-bottom));background:#102026f5;border-top:1px solid #435c63;align-items:center}
+.online[data-controls="touch"][data-phase="playing"] main{padding-bottom:calc(170px + env(safe-area-inset-bottom))}
+@media(pointer:coarse) and (orientation:landscape) and (max-height:600px){.online[data-controls="touch"] .touch-controls{top:0;background:none;border:0;pointer-events:none}.online[data-controls="touch"][data-phase="playing"] main{padding:0 165px 0 145px}.online[data-controls="keyboard"][data-phase="playing"] main{padding:0 12px}.online[data-controls="keyboard"][data-phase="playing"] #control-guide{display:block}.input-choice{margin:2px 0!important}}

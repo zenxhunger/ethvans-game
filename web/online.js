@@ -6,7 +6,13 @@ import {acquireSeatLock,savedSeatForRoom} from './seat.js';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let session=null,state=null,seq=0,keys={},busy=false,pending=[],viewKey='',running=false,failures=0,modal=false,lastFrame=0,chatSignature='',pollTimer,seatLock=null,lastRequest=0;
 const clientId=crypto.randomUUID(),movement=new PredictedMovement();
-const touchDevice=matchMedia('(pointer: coarse), (max-width: 700px)'),stick=new TouchStick();
+const touchDevice=matchMedia('(pointer: coarse)'),stick=new TouchStick();
+let inputMode='auto';try{inputMode=localStorage.getItem('orbit-input-mode')||'auto'}catch{}
+if(!['auto','keyboard','touch'].includes(inputMode))inputMode='auto';
+function usesTouch(){return inputMode==='touch'||(inputMode==='auto'&&touchDevice.matches)}
+function refreshInputMode(){document.body.dataset.controls=usesTouch()?'touch':'keyboard';updateControlGuide();}
+$('#input-mode').value=inputMode;
+$('#input-mode').onchange=()=>{inputMode=$('#input-mode').value;try{localStorage.setItem('orbit-input-mode',inputMode)}catch{}keyboard.release();resetStick();refreshInputMode();if(!usesTouch())$('#game').focus({preventScroll:true});};
 const keyboard=new LocalKeyboard({clientId,onChange:updateControlGuide,onFrame:(input,dt)=>{
   if(running&&state?.phase==='playing'&&!state.paused&&!modal&&!failures)movement.step(input,dt);
   else if(running)movement.step(EMPTY_INPUT,dt);
@@ -91,7 +97,7 @@ function render(){
 }
 $('#leave').onclick=()=>{modal=true;keys={};panel('<h2>Leave this room?</h2><p>Leaving an active round ends it for everyone. You can rejoin the lobby for the next round.</p><button class="secondary" id="stay">Keep playing</button> <button class="primary" id="confirm-leave">Leave room</button>');$('#stay').onclick=()=>{modal=false;viewKey='';render()};$('#confirm-leave').onclick=()=>{modal=false;command('leave')}};
 function controlText(){
-  if(touchDevice.matches)return 'Drag the movement stick · Hold the action button';
+  if(usesTouch())return 'Drag the movement stick · Hold the action button';
   if(!state)return 'WASD / arrow keys · Hold E / Space';
   const slot=keyboard.seat?.slot||0;
   return keyboard.shared()?`${KEY_SETS[slot].label} — your controls`:'WASD / arrow keys · Hold E / Space';
@@ -101,9 +107,9 @@ function updateControlGuide(){
   guide.hidden=!state;
   if(!state){$('#focus-help').hidden=true;return;}
   const members=keyboard.members();
-  const html=keyboard.shared()?`<strong>One keyboard · ${members.length} players on this computer</strong><span>Focus any of these Orbit windows. ${members.map(p=>`${esc(p.name)}: <b>${KEY_SETS[p.slot].label}</b>`).join(' · ')}</span>`:`<strong>You control ${esc(state.me.name)}</strong><span>${esc(controlText())}. ${touchDevice.matches?'Computers and phones can join this room together.':'For a shared keyboard, join this room in another window of this browser.'}</span>`;
+  const html=keyboard.shared()?`<strong>One keyboard · ${members.length} players on this computer</strong><span>Focus any of these Orbit windows. ${members.map(p=>`${esc(p.name)}: <b>${KEY_SETS[p.slot].label}</b>`).join(' · ')}</span>`:`<strong>You control ${esc(state.me.name)}</strong><span>${esc(controlText())}. ${usesTouch()?'Computers and phones can join this room together.':'For a shared keyboard, join this room in another window of this browser.'}</span>`;
   if(guide.innerHTML!==html)guide.innerHTML=html;
-  $('#focus-help').hidden=touchDevice.matches||state.phase!=='playing'||document.hasFocus()||(keyboard.shared()&&performance.now()-keyboard.lastRemote<250);
+  $('#focus-help').hidden=usesTouch()||state.phase!=='playing'||document.hasFocus()||(keyboard.shared()&&performance.now()-keyboard.lastRemote<250);
 }
 function seatConflict(message){
   running=false;clearTimeout(pollTimer);keyboard.setSeat(null);movement.reset();seatLock?.release();seatLock=null;viewKey='';
@@ -121,7 +127,7 @@ const editable=target=>target instanceof Element&&!!target.closest('input,textar
 window.addEventListener('keydown',e=>{
   if(editable(e.target)||state?.phase!=='playing'||modal)return;
   const k=e.key.length===1?e.key.toLowerCase():e.key;
-  if(keyboard.key(k,true)){e.preventDefault();if(document.activeElement!==$('#game'))$('#game').focus({preventScroll:true});}
+  if(keyboard.key(k,true)){e.preventDefault();if(usesTouch()){inputMode='keyboard';$('#input-mode').value='keyboard';refreshInputMode();}if(document.activeElement!==$('#game'))$('#game').focus({preventScroll:true});}
 });
 window.addEventListener('keyup',e=>{keyboard.key(e.key.length===1?e.key.toLowerCase():e.key,false);});
 window.addEventListener('blur',()=>{keyboard.release();updateControlGuide();});
@@ -138,7 +144,8 @@ stickElement.addEventListener('pointerdown',e=>{if(!stick.start(e.pointerId))ret
 stickElement.addEventListener('pointermove',moveStick);
 for(const event of ['pointerup','pointercancel','lostpointercapture'])stickElement.addEventListener(event,e=>{if(stick.end(e.pointerId))resetStick();});
 window.addEventListener('blur',resetStick);document.addEventListener('visibilitychange',resetStick);
-touchDevice.addEventListener('change',updateControlGuide);
+touchDevice.addEventListener('change',refreshInputMode);
+refreshInputMode();
 const inputTimer=setInterval(()=>keyboard.tick(document.hasFocus()&&!document.hidden),16);
 const presenceTimer=setInterval(()=>{keyboard.announce();updateControlGuide();},1000);
 window.addEventListener('pagehide',()=>{
