@@ -2,7 +2,7 @@ import {advancePosition} from '../web/movement.js';
 // Only the server owns roles, movement, task completion, attacks, and votes.
 export const KILL_COOLDOWN_SECONDS=10;
 export const COLORS=['#fb887c','#78c9f6','#c0a0f7','#f5cc70'];
-import {STATIONS,tasksFor} from '../web/map.js';
+import {STATIONS,tasksFor,clearPassage} from '../web/map.js';
 export {STATIONS};
 export const CENTER={x:550,y:300};
 export class GameError extends Error {constructor(message,status=400,code){super(message);this.status=status;this.code=code}}
@@ -40,11 +40,11 @@ function gather(r,p,body){
 }
 export function targetFor(r,p){
   if(p.alive){
-    const b=r.bodies.find(b=>distance(p,b)<48);if(b)return{kind:'report',id:b.id,body:b,label:'Report body'};
-    if(distance(p,CENTER)<58)return{kind:'meeting',id:'meeting',label:p.meetings?`Call meeting${r.clock<r.meetingLock?` (${Math.ceil(r.meetingLock-r.clock)}s)`:''}`:'Meeting already used'};
-    if(p.impostor){const q=r.players.filter(q=>q!==p&&q.alive&&distance(p,q)<44).sort((a,b)=>distance(p,a)-distance(p,b))[0];if(q)return{kind:'kill',id:q.id,victim:q,label:r.clock<p.cooldown?`Attack ready in ${Math.ceil(p.cooldown-r.clock)}s`:`Eliminate ${q.name}`}}
+    const b=r.bodies.find(b=>distance(p,b)<48&&clearPassage(p,b));if(b)return{kind:'report',id:b.id,body:b,label:'Report body'};
+    if(distance(p,CENTER)<58&&clearPassage(p,CENTER))return{kind:'meeting',id:'meeting',label:p.meetings?`Call meeting${r.clock<r.meetingLock?` (${Math.ceil(r.meetingLock-r.clock)}s)`:''}`:'Meeting already used'};
+    if(p.impostor){const q=r.players.filter(q=>q!==p&&q.alive&&distance(p,q)<44&&clearPassage(p,q)).sort((a,b)=>distance(p,a)-distance(p,b))[0];if(q)return{kind:'kill',id:q.id,victim:q,label:r.clock<p.cooldown?`Attack ready in ${Math.ceil(p.cooldown-r.clock)}s`:`Eliminate ${q.name}`}}
   }
-  const i=STATIONS.findIndex(s=>distance(p,s)<62);if(i>=0){const done=p.completed.includes(i);return{kind:'task',id:String(i),index:i,label:p.impostor?'Fake task':done?'Task complete':p.tasks.includes(i)?'Complete task':'No task here'}}
+  const i=STATIONS.findIndex(s=>distance(p,s)<62&&clearPassage(p,s));if(i>=0){const done=p.completed.includes(i);return{kind:'task',id:String(i),index:i,label:p.impostor?'Fake task':done?'Task complete':p.tasks.includes(i)?'Complete task':'No task here'}}
   return null;
 }
 function move(r,p,input,dt){

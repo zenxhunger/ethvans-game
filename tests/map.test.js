@@ -1,17 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {WORLD,STATIONS,tasksFor} from '../web/map.js';
+import {WORLD,STATIONS,tasksFor,canStand,clearPassage} from '../web/map.js';
 import {advancePosition} from '../web/movement.js';
 import {cameraFor} from '../web/camera.js';
 import {createRoom,targetFor} from '../server/engine.js';
-test('every expanded room is reachable and exposes a task target',()=>{
+test('corridors connect every task room and meeting spawn',()=>{
  const r=createRoom('ABC234','secret','Explorer'),p=r.players[0];
- for(const station of STATIONS){
-  let position={x:550,y:350};
-  for(let i=0;i<1000&&Math.hypot(position.x-station.x,position.y-station.y)>5;i++)position=advancePosition(position,{x:Math.sign(station.x-position.x),y:Math.sign(station.y-position.y)},.02);
-  assert.ok(Math.hypot(position.x-station.x,position.y-station.y)<5,station.room);
-  Object.assign(p,position);assert.equal(targetFor(r,p)?.kind,'task',station.room);
+ const queue=[{x:550,y:350}],visited=new Map([['550,350',null]]);
+ for(let i=0;i<queue.length;i++)for(const [dx,dy] of [[10,0],[-10,0],[0,10],[0,-10]]){
+   const from=queue[i],to={x:from.x+dx,y:from.y+dy},key=`${to.x},${to.y}`;
+   if(visited.has(key)||!canStand(to.x,to.y))continue;
+   const actual=advancePosition(from,{x:dx/10,y:dy/10},10/155);
+   if(Math.hypot(actual.x-to.x,actual.y-to.y)>.01)continue;
+   visited.set(key,from);queue.push(to);
  }
+ for(const station of STATIONS){const near=queue.find(p=>Math.hypot(p.x-station.x,p.y-station.y)<12);assert.ok(near,station.room);Object.assign(p,near);assert.equal(targetFor(r,p)?.kind,'task',station.room);}
+});
+test('walls stop large movement steps and attacks, but doorways allow passage',()=>{
+ const blocked=advancePosition({x:100,y:150},{x:-1,y:0},1);assert.ok(blocked.x>=86);assert.ok(canStand(blocked.x,blocked.y));
+ const throughDoor=advancePosition({x:190,y:190},{x:0,y:1},.5);assert.ok(throughDoor.y>250);
+ assert.equal(clearPassage({x:340,y:150},{x:410,y:150}),false);
+ const diagonal=advancePosition({x:100,y:100},{x:-1,y:-1},2);assert.ok(canStand(diagonal.x,diagonal.y));
 });
 test('rotating tasks cover all rooms without duplicate assignments and cameras respect the new edges',()=>{
  const assigned=new Set();for(let round=1;round<=STATIONS.length;round++)for(let slot=0;slot<4;slot++){const tasks=tasksFor(slot,round);assert.equal(new Set(tasks).size,3);tasks.forEach(i=>assigned.add(i));}

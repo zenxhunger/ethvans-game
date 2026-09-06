@@ -1,14 +1,18 @@
-import {WORLD} from './map.js';
+import {canStand,safePosition} from './map.js';
 export const MOVE_SPEED = 155;
 export const EMPTY_INPUT = Object.freeze({x:0,y:0,action:false});
 export function advancePosition(position, input, seconds) {
   const x = Math.max(-1,Math.min(1,Number(input?.x)||0));
   const y = Math.max(-1,Math.min(1,Number(input?.y)||0));
   const length = Math.max(1,Math.hypot(x,y));
-  return {
-    x: Math.max(WORLD.minX,Math.min(WORLD.maxX,position.x+x/length*MOVE_SPEED*seconds)),
-    y: Math.max(WORLD.minY,Math.min(WORLD.maxY,position.y+y/length*MOVE_SPEED*seconds)),
-  };
+  const p=safePosition(position);
+  const dx=x/length*MOVE_SPEED*seconds,dy=y/length*MOVE_SPEED*seconds;
+  const steps=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))/4));
+  for(let i=0;i<steps;i++){
+    if(canStand(p.x+dx/steps,p.y))p.x+=dx/steps;
+    if(canStand(p.x,p.y+dy/steps))p.y+=dy/steps;
+  }
+  return p;
 }
 export class PredictedMovement {
   constructor(){this.state=null;this.pending=[];this.nextId=0;this.epoch=null;this.position=null;}

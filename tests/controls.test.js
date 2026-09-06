@@ -70,7 +70,7 @@ test('single-device players can use either WASD or arrows; shared players have i
  assert.deepEqual(mappedInput({ArrowRight:true,' ':true},3,false),{x:1,y:0,action:true});
  assert.deepEqual(mappedInput({w:true,e:true,'/':false},1,true),{x:0,y:0,action:false});
  assert.deepEqual(mappedInput({'/':true},1,true),{x:0,y:0,action:true});
- assert.deepEqual(advancePosition({x:65,y:65},{x:-1,y:-1},.05),{x:65,y:65});
+ const bounded=advancePosition({x:100,y:100},{x:-1,y:-1},.05);assert.ok(bounded.x>=86&&bounded.y>=81);
 });
 
  test('touch stick tracks one movement thumb, ignores the action thumb, and cancels cleanly',async()=>{

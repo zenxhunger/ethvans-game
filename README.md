@@ -2,7 +2,7 @@
 
 A 2–4 player space impostor game. Create a room, share its link or code, and join from separate screens. Computers and mobile phones can mix in the same room, with up to four players total. Each player sees only their own role and tasks. The original shared-keyboard version is available at `/local.html`.
 
-The expanded online station is 1800 × 1000 units, with Reactor, Security, Storage, Oxygen, Shields, and Cargo Bay added to the original five task rooms. Three tasks per crewmate rotate across the whole station each round; the close-up exploration view is preserved. The original local-only game keeps its classic map.
+The expanded online station is 1800 × 1000 units, with Reactor, Security, Storage, Oxygen, Shields, and Cargo Bay added to the original five task rooms. Three tasks per crewmate rotate across the whole station each round; the close-up exploration view is preserved. The rooms are separated by solid walls and connected by winding corridors. Movement slides along walls; attacks, reports, and task interactions require an unobstructed passage. Other players and bodies are hidden behind walls during play. Existing positions outside the new floor plan recover to the nearest safe floor. The original local-only game keeps its classic map.
 
 ## Play
 
