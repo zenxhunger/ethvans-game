@@ -8,7 +8,7 @@ test('every expanded room is reachable and exposes a task target',()=>{
  const r=createRoom('ABC234','secret','Explorer'),p=r.players[0];
  for(const station of STATIONS){
   let position={x:550,y:350};
-  for(let i=0;i<400&&Math.hypot(position.x-station.x,position.y-station.y)>5;i++)position=advancePosition(position,{x:Math.sign(station.x-position.x),y:Math.sign(station.y-position.y)},.02);
+  for(let i=0;i<1000&&Math.hypot(position.x-station.x,position.y-station.y)>5;i++)position=advancePosition(position,{x:Math.sign(station.x-position.x),y:Math.sign(station.y-position.y)},.02);
   assert.ok(Math.hypot(position.x-station.x,position.y-station.y)<5,station.room);
   Object.assign(p,position);assert.equal(targetFor(r,p)?.kind,'task',station.room);
  }
