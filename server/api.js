@@ -20,7 +20,7 @@ export function api(store){return async function(request){
     const match=url.pathname.match(/^\/api\/rooms\/([A-Z2-9]{6})\/(join|command)$/);if(!match)throw new GameError('Room not found. Check the six-character code.',404);
     const code=match[1];const secret=match[2]==='join'?token():request.headers.get('authorization')?.replace(/^Bearer /,'');
     if(!secret)throw new GameError('Please join the room first.',401);
-    for(let attempt=0;attempt<12;attempt++){
+    for(let attempt=0;attempt<32;attempt++){
       const stored=await store.get(code);if(!stored||stored.room.expires<now)throw new GameError('This room does not exist or has expired. Create a new one.',404);
       const r=stored.room;let state;
       if(match[2]==='join'){const p=addPlayer(r,secret,body.name,now);if(clientId){p.controllerId=clientId;p.controllerSeen=now;}r.updated=now;r.expires=now+7200000;state=view(r,p,now)}else state=apply(r,secret,body,now);

@@ -3,7 +3,15 @@ import {advancePosition} from '../web/movement.js';
 export const KILL_COOLDOWN_SECONDS=10;
 export const PHANTOM_SECONDS=15;
 export function specialRoleFor(impostor,coin=crypto.getRandomValues(new Uint8Array(1))[0]){return coin<128?(impostor?'phantom':'noisemaker'):null;}
-export const COLORS=['#fb887c','#78c9f6','#c0a0f7','#f5cc70'];
+export const COLORS=['#fb887c','#78c9f6','#c0a0f7','#f5cc70','#80d4ab','#efa1d5','#c4d0e2','#dfb58d','#7c9bff','#e0e780','#b69ce5','#7bdad9','#f4ad79','#a9c789','#d68eb2'];
+export const MAX_PLAYERS=15;
+export const impostorCount=n=>n>=8?3:n>=5?2:1;
+function shuffled(list){const a=[...list];for(let i=a.length-1;i>0;i--){const j=crypto.getRandomValues(new Uint32Array(1))[0]%(i+1);[a[i],a[j]]=[a[j],a[i]];}return a;}
+export function assignSpecialRoles(players,coin=()=>crypto.getRandomValues(new Uint8Array(1))[0]){
+ players.forEach(p=>p.specialRole=null);
+ for(const imp of [true,false]){const roles=shuffled(imp?['phantom']:['scientist','noisemaker']);for(const p of shuffled(players.filter(p=>p.impostor===imp))){if(roles.length&&coin()<128)p.specialRole=roles.pop();}}
+}
+const spawn=i=>({x:460+(i%4)*60,y:260+Math.floor(i/4)*45});
 import {STATIONS,tasksFor,clearPassage} from '../web/map.js';
 export {STATIONS};
 export const CENTER={x:550,y:300};
@@ -15,12 +23,12 @@ const crew=r=>r.players.filter(p=>!p.impostor);
 export const connected=(p,now)=>!p.left&&now-p.seen<8000;
 export function addPlayer(room,token,name,now){
   if(room.phase!=='lobby')fail('This round has started. Join the next round.');
-  if(room.players.length>=4)fail('This room is full (4 players).');
+  if(room.players.length>=MAX_PLAYERS)fail(`This room is full (${MAX_PLAYERS} players).`);
   name=typeof name==='string'?name.trim().replace(/[\u0000-\u001f]/g,'').slice(0,18):'';
   if(!name)fail('Enter a name for your crewmate.');
   if(room.players.some(p=>p.name.toLowerCase()===name.toLowerCase()))fail('That name is taken. Choose another.');
   const slot=COLORS.findIndex(c=>!room.players.some(p=>p.color===c));
-  const p={id:crypto.randomUUID(),token,name,color:COLORS[slot],x:460+slot*60,y:350,alive:true,seen:now,seq:0,left:false,impostor:false,tasks:[],completed:[],work:0,hold:0,latched:false,target:null,ready:false,lastStep:now,inputAt:now,inputCredit:.1,inputAck:0,cooldown:0,meetings:1};
+  const p={id:crypto.randomUUID(),token,name,color:COLORS[slot],...spawn(slot),alive:true,seen:now,seq:0,left:false,impostor:false,tasks:[],completed:[],work:0,hold:0,latched:false,target:null,ready:false,lastStep:now,inputAt:now,inputCredit:.1,inputAck:0,cooldown:0,meetings:1};
   room.players.push(p);if(!room.host)room.host=p.id;return p;
 }
 export function createRoom(code,token,name,now=Date.now()){
@@ -28,13 +36,13 @@ export function createRoom(code,token,name,now=Date.now()){
   addPlayer(r,token,name,now);return r;
 }
 function conclude(r,winner,reason){r.inputEpoch=(r.inputEpoch||0)+1;r.phase='ended';r.winner=winner;r.reason=reason;r.players.forEach(p=>p.work=0)}
-function checkWin(r){if(!crew(r).some(p=>p.alive))conclude(r,'impostor','No living crewmates remain aboard.');else if(crew(r).every(p=>p.completed.length===p.tasks.length))conclude(r,'crew','Every crew task is complete. The station is safe.')}
+function checkWin(r){if(!r.players.some(p=>p.impostor&&p.alive))conclude(r,'crew','Every impostor has been ejected.');else if(!crew(r).some(p=>p.alive))conclude(r,'impostor','No living crewmates remain aboard.');else if(crew(r).every(p=>p.completed.length===p.tasks.length))conclude(r,'crew','Every crew task is complete. The station is safe.')}
 function start(r,now){
   if(r.players.length<2)fail('At least 2 players are needed. 3–4 is best.');
   if(r.players.some(p=>!connected(p,now)))fail('Wait for everyone to reconnect, or remove absent players.');
-  const chosen=crypto.getRandomValues(new Uint32Array(1))[0]%r.players.length;
+  const chosen=new Set(shuffled(r.players.map((_,i)=>i)).slice(0,impostorCount(r.players.length)));
   r.round++;r.inputEpoch=(r.inputEpoch||0)+1;r.phase='reveal';r.bodies=[];r.meeting=null;r.clock=0;r.winner=null;r.reason='';r.meetingLock=8;r.paused=false;
-  r.players.forEach((p,i)=>Object.assign(p,{alive:true,impostor:i===chosen,specialRole:specialRoleFor(i===chosen),invisibleUntil:0,noiseUsed:false,bodyAlert:null,tasks:tasksFor(i,r.round),completed:[],x:460+i*60,y:350,ready:false,work:0,hold:0,target:null,latched:false,cooldown:KILL_COOLDOWN_SECONDS,meetings:1,lastStep:now,left:false}));
+  r.players.forEach((p,i)=>Object.assign(p,{alive:true,impostor:chosen.has(i),specialRole:null,invisibleUntil:0,noiseUsed:false,bodyAlert:null,tasks:tasksFor(i,r.round),completed:[],...spawn(i),ready:false,work:0,hold:0,target:null,latched:false,cooldown:KILL_COOLDOWN_SECONDS,meetings:1,lastStep:now,left:false}));assignSpecialRoles(r.players);
 }
 function gather(r,p,body){
   r.inputEpoch=(r.inputEpoch||0)+1;r.phase='meeting';r.meeting={number:(r.meeting?.number||0)+1,reason:body?`${p.name} reported ${body.name}’s body.`:`${p.name} called an emergency meeting.`,votes:{},chat:[],result:null};
@@ -44,7 +52,7 @@ export function targetFor(r,p){
   if(p.alive){
     const b=r.bodies.find(b=>distance(p,b)<48&&clearPassage(p,b));if(b)return{kind:'report',id:b.id,body:b,label:'Report body'};
     if(distance(p,CENTER)<58&&clearPassage(p,CENTER))return{kind:'meeting',id:'meeting',label:p.meetings?`Call meeting${r.clock<r.meetingLock?` (${Math.ceil(r.meetingLock-r.clock)}s)`:''}`:'Meeting already used'};
-    if(p.impostor){const q=r.players.filter(q=>q!==p&&q.alive&&distance(p,q)<44&&clearPassage(p,q)).sort((a,b)=>distance(p,a)-distance(p,b))[0];if(q)return{kind:'kill',id:q.id,victim:q,label:r.clock<p.cooldown?`Attack ready in ${Math.ceil(p.cooldown-r.clock)}s`:`Eliminate ${q.name}`}}
+    if(p.impostor){const q=r.players.filter(q=>q!==p&&!q.impostor&&q.alive&&distance(p,q)<44&&clearPassage(p,q)).sort((a,b)=>distance(p,a)-distance(p,b))[0];if(q)return{kind:'kill',id:q.id,victim:q,label:r.clock<p.cooldown?`Attack ready in ${Math.ceil(p.cooldown-r.clock)}s`:`Eliminate ${q.name}`}}
   }
   const i=STATIONS.findIndex(s=>distance(p,s)<62&&clearPassage(p,s));if(i>=0){const done=p.completed.includes(i);return{kind:'task',id:String(i),index:i,label:p.impostor?'Fake task':done?'Task complete':p.tasks.includes(i)?'Complete task':'No task here'}}
   return null;
@@ -69,7 +77,7 @@ function resolve(r){
   const totals={};Object.values(r.meeting.votes).forEach(id=>totals[id]=(totals[id]||0)+1);
   const ranked=Object.entries(totals).sort((a,b)=>b[1]-a[1]);const id=ranked[0]?.[0];const eject=id&&id!=='skip'&&(!ranked[1]||ranked[0][1]>ranked[1][1])?r.players.find(p=>p.id===id):null;
   r.meeting.result={text:eject?`${eject.name} was ejected. ${eject.impostor?'They were the impostor!':'They were a crewmate.'}`:'Nobody was ejected. The crew skipped or the vote was tied.',totals};
-  if(eject){eject.alive=false;if(eject.impostor){conclude(r,'crew',r.meeting.result.text);return}checkWin(r);if(r.phase==='ended')return}
+  if(eject){eject.alive=false;if(eject.impostor&&!r.players.some(q=>q.impostor&&q.alive)){conclude(r,'crew',r.meeting.result.text);return}checkWin(r);if(r.phase==='ended')return}
   r.phase='results';r.players.forEach(p=>p.ready=false);
 }
 function maintenance(r,now){
@@ -155,6 +163,6 @@ export function apply(r,token,command={},now=Date.now()){
   p.lastStep=now;r.updated=now;r.expires=now+7200000;return view(r,p,now);
 }
 export function view(r,p,now=Date.now()){
-  const ended=r.phase==='ended';const me={specialRole:p.specialRole||null,invisibleFor:r.phase==='playing'?Math.max(0,(p.invisibleUntil||0)-r.clock):0,noiseUsed:!!p.noiseUsed,bodyAlert:r.phase==='playing'&&p.alive&&p.specialRole==='noisemaker'&&r.bodies.some(b=>b.id===p.bodyAlert?.id)?p.bodyAlert:null,id:p.id,slot:COLORS.indexOf(p.color),inputAck:p.inputAck||0,name:p.name,color:p.color,alive:p.alive,impostor:p.impostor,ready:p.ready,seq:p.seq,meetings:p.meetings,cooldown:Math.max(0,p.cooldown-r.clock),tasks:p.impostor?[]:p.tasks.map(i=>({id:i,name:STATIONS[i].room,done:p.completed.includes(i)})),work:p.work,action:targetFor(r,p)?.label||'Move to a task station, body, or meeting button',voted:!!r.meeting&&Object.hasOwn(r.meeting.votes,p.id)};
-  return{code:r.code,inputEpoch:r.inputEpoch||0,phase:r.phase,round:r.round,host:r.host,paused:r.paused,players:r.players.filter(q=>(q.alive||q.id===p.id||!p.alive||r.phase!=='playing')&&(r.phase!=='playing'||q.id===p.id||(q.invisibleUntil||0)<=r.clock)).map(q=>({id:q.id,name:q.name,color:q.color,x:q.x,y:q.y,alive:q.alive,ready:q.ready,connected:connected(q,now),...(ended?{impostor:q.impostor}:{})})),absent:r.players.filter(q=>!connected(q,now)).map(q=>q.name),bodies:r.bodies,me,progress:{done:crew(r).reduce((n,q)=>n+q.completed.length,0),total:r.phase==='lobby'?0:crew(r).length*3},meeting:r.meeting?{number:r.meeting.number,reason:r.meeting.reason,chat:r.meeting.chat,votedCount:Object.keys(r.meeting.votes).length,voterCount:alive(r).length,result:r.meeting.result}:null,winner:r.winner,reason:r.reason};
+  const ended=r.phase==='ended';const me={vitals:p.specialRole==='scientist'&&r.phase==='playing'?r.players.map(q=>({name:q.name,color:q.color,alive:q.alive})):null,teammates:p.impostor?r.players.filter(q=>q.impostor&&q!==p).map(q=>q.name):[],specialRole:p.specialRole||null,invisibleFor:r.phase==='playing'?Math.max(0,(p.invisibleUntil||0)-r.clock):0,noiseUsed:!!p.noiseUsed,bodyAlert:r.phase==='playing'&&p.alive&&p.specialRole==='noisemaker'&&r.bodies.some(b=>b.id===p.bodyAlert?.id)?p.bodyAlert:null,id:p.id,slot:COLORS.indexOf(p.color),inputAck:p.inputAck||0,name:p.name,color:p.color,alive:p.alive,impostor:p.impostor,ready:p.ready,seq:p.seq,meetings:p.meetings,cooldown:Math.max(0,p.cooldown-r.clock),tasks:p.impostor?[]:p.tasks.map(i=>({id:i,name:STATIONS[i].room,done:p.completed.includes(i)})),work:p.work,action:targetFor(r,p)?.label||'Move to a task station, body, or meeting button',voted:!!r.meeting&&Object.hasOwn(r.meeting.votes,p.id)};
+  return{code:r.code,impostorCount:impostorCount(r.players.length),inputEpoch:r.inputEpoch||0,phase:r.phase,round:r.round,host:r.host,paused:r.paused,players:r.players.filter(q=>(q.alive||q.id===p.id||!p.alive||r.phase!=='playing')&&(r.phase!=='playing'||q.id===p.id||(q.invisibleUntil||0)<=r.clock)).map(q=>({id:q.id,name:q.name,color:q.color,x:q.x,y:q.y,alive:q.alive,ready:q.ready,connected:connected(q,now),...(ended?{impostor:q.impostor}:{})})),absent:r.players.filter(q=>!connected(q,now)).map(q=>q.name),bodies:r.bodies,me,progress:{done:crew(r).reduce((n,q)=>n+q.completed.length,0),total:r.phase==='lobby'?0:crew(r).length*3},meeting:r.meeting?{number:r.meeting.number,reason:r.meeting.reason,chat:r.meeting.chat,votedCount:Object.keys(r.meeting.votes).length,voterCount:alive(r).length,result:r.meeting.result}:null,winner:r.winner,reason:r.reason};
 }

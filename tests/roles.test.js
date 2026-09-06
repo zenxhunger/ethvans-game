@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRoom,addPlayer,apply,view,specialRoleFor} from '../server/engine.js';
+import {createRoom,addPlayer,apply,view,specialRoleFor,assignSpecialRoles} from '../server/engine.js';
 function setup(phantom=true){
  const r=createRoom('ABC234','a','A',100000);for(const token of ['b','c','d'])addPlayer(r,token,token,100000);
  apply(r,'a',{type:'start',seq:1},100000);for(const p of r.players)apply(r,p.token,{type:'ready',seq:p.seq+1},100000);
@@ -28,3 +28,19 @@ test('phantom disappears only for other viewers for 15 seconds; one-time noise a
  assert.equal(r.phase,'meeting');assert.equal(killer.invisibleUntil,0);assert.equal(crew[1].bodyAlert,null);assert.equal(crew[1].noiseUsed,true);
 });
 test('standard impostors never become invisible after a kill',()=>{const g=setup(false);g.crew[1].specialRole=null;kill(g);assert.equal(g.killer.invisibleUntil,0);assert.equal(g.crew[1].bodyAlert,null);assert.ok(view(g.r,g.crew[1],g.now).players.some(p=>p.id===g.killer.id));});
+
+test('special roles never repeat, at most one impostor gets one, and failed rolls give no abilities',()=>{
+ const players=Array.from({length:15},(_,i)=>({impostor:i<3}));assignSpecialRoles(players,()=>0);
+ assert.equal(players.filter(p=>p.impostor&&p.specialRole).length,1);
+ assert.deepEqual(players.filter(p=>!p.impostor&&p.specialRole).map(p=>p.specialRole).sort(),['noisemaker','scientist']);
+ const assigned=players.map(p=>p.specialRole).filter(Boolean);assert.equal(new Set(assigned).size,assigned.length);
+ assignSpecialRoles(players,()=>255);assert.ok(players.every(p=>p.specialRole===null));
+});
+test('Scientist alone receives vitals with no locations or roles, including invisible and dead players',()=>{
+ const g=setup(),scientist=g.crew[1];scientist.specialRole='scientist';kill(g);
+ const vitals=view(g.r,scientist,g.now).me.vitals;assert.equal(vitals.length,4);
+ assert.equal(vitals.find(p=>p.name===g.crew[0].name).alive,false);
+ assert.equal(vitals.find(p=>p.name===g.killer.name).alive,true);
+ assert.ok(vitals.every(p=>Object.keys(p).sort().join(',')==='alive,color,name'));
+ assert.equal(view(g.r,g.crew[2],g.now).me.vitals,null);
+});

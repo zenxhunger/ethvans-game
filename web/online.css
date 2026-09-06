@@ -41,3 +41,5 @@
 @media(pointer:coarse) and (orientation:landscape) and (max-height:600px){.online[data-controls="touch"] .touch-controls{top:0;background:none;border:0;pointer-events:none}.online[data-controls="touch"][data-phase="playing"] main{padding:0 165px 0 145px}.online[data-controls="keyboard"][data-phase="playing"] main{padding:0 12px}.online[data-controls="keyboard"][data-phase="playing"] #control-guide{display:block}.input-choice{margin:2px 0!important}}
 
 .online .special-role{color:#ffd36a!important;border-left:3px solid #ffd36a;padding-left:10px;font-size:14px!important}
+
+#scientist-panel{margin:16px 0;padding:16px;border:1px solid #61787c;border-radius:8px}#vitals-readout{max-height:260px;overflow:auto}#vitals-readout p{display:flex;justify-content:space-between;gap:16px;padding:8px;border-bottom:1px solid #34444b;margin:0}

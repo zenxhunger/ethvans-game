@@ -8,6 +8,7 @@ export const KEY_SETS=[
 const ALL_KEYS=new Set([...KEY_SETS.flatMap(s=>[s.up,s.down,s.left,s.right,s.action]),' ']);
 export function mappedInput(keys,slot,shared){
   const s=KEY_SETS[slot]||KEY_SETS[0];
+  if(shared&&slot>=KEY_SETS.length)return{x:0,y:0,action:false};
   if(shared)return{x:Number(!!keys[s.right])-Number(!!keys[s.left]),y:Number(!!keys[s.down])-Number(!!keys[s.up]),action:!!keys[s.action]};
   return{x:Number(!!(keys.d||keys.ArrowRight))-Number(!!(keys.a||keys.ArrowLeft)),y:Number(!!(keys.s||keys.ArrowDown))-Number(!!(keys.w||keys.ArrowUp)),action:!!(keys.e||keys[' '])};
 }
@@ -25,6 +26,7 @@ export class LocalKeyboard {
   send(data){this.channel?.postMessage({...data,source:this.id});}
   announce(){if(this.seat)this.send({kind:'hello',room:this.seat.code,seat:this.seat});}
   members(){return this.seat?[this.seat,...Array.from(this.peers.values(),p=>p.seat)].sort((a,b)=>a.slot-b.slot):[];}
+  controlSlot(){return this.members().findIndex(p=>p.id===this.seat?.id);}
   shared(){return this.peers.size>0;}
   receive(m){
     if(!m||m.source===this.id||!this.seat||m.room!==this.seat.code)return;
@@ -39,7 +41,7 @@ export class LocalKeyboard {
     this.lastRemote=this.now();this.lastRemoteKeys=m.keys||{};this.lastSource=m.source;
     // The focused window drives frames in its companions; no background timer
     // or focus is required for their movement and network updates.
-    const input=mappedInput(m.keys||{},this.seat.slot,true);
+    const input=mappedInput(m.keys||{},this.controlSlot(),true);
     const touch=mappedInput(this.touch,0,false);
     this.onFrame({x:Math.max(-1,Math.min(1,input.x+touch.x)),y:Math.max(-1,Math.min(1,input.y+touch.y)),action:input.action||touch.action},Math.min(.05,Math.max(0,m.dt||0)));
   }
@@ -48,7 +50,7 @@ export class LocalKeyboard {
     let expired=false;for(const [id,p] of this.peers)if(now-p.seen>6000){this.peers.delete(id);expired=true;}if(expired)this.onChange?.();
     if(!this.seat)return;
     if(focused){
-      const input=mappedInput(this.keys,this.seat.slot,this.shared());const touch=mappedInput(this.touch,0,false);
+      const input=mappedInput(this.keys,this.controlSlot(),this.shared());const touch=mappedInput(this.touch,0,false);
       this.onFrame({x:Math.max(-1,Math.min(1,input.x+touch.x)),y:Math.max(-1,Math.min(1,input.y+touch.y)),action:input.action||touch.action},dt);
       if(this.shared())this.send({kind:'frame',room:this.seat.code,number:++this.messageNumber,keys:this.keys,dt});
     }else if(now-this.lastRemote>180){
