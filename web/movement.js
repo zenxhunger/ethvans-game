@@ -1,3 +1,4 @@
+import {WORLD} from './map.js';
 export const MOVE_SPEED = 155;
 export const EMPTY_INPUT = Object.freeze({x:0,y:0,action:false});
 export function advancePosition(position, input, seconds) {
@@ -5,8 +6,8 @@ export function advancePosition(position, input, seconds) {
   const y = Math.max(-1,Math.min(1,Number(input?.y)||0));
   const length = Math.max(1,Math.hypot(x,y));
   return {
-    x: Math.max(65,Math.min(1035,position.x+x/length*MOVE_SPEED*seconds)),
-    y: Math.max(65,Math.min(530,position.y+y/length*MOVE_SPEED*seconds)),
+    x: Math.max(WORLD.minX,Math.min(WORLD.maxX,position.x+x/length*MOVE_SPEED*seconds)),
+    y: Math.max(WORLD.minY,Math.min(WORLD.maxY,position.y+y/length*MOVE_SPEED*seconds)),
   };
 }
 export class PredictedMovement {

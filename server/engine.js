@@ -2,7 +2,8 @@ import {advancePosition} from '../web/movement.js';
 // Only the server owns roles, movement, task completion, attacks, and votes.
 export const KILL_COOLDOWN_SECONDS=10;
 export const COLORS=['#fb887c','#78c9f6','#c0a0f7','#f5cc70'];
-export const STATIONS=[{x:190,y:135,room:'NAVIGATION'},{x:910,y:135,room:'ELECTRICAL'},{x:190,y:455,room:'MED BAY'},{x:910,y:455,room:'ENGINE ROOM'},{x:550,y:100,room:'COMMS'}];
+import {STATIONS,tasksFor} from '../web/map.js';
+export {STATIONS};
 export const CENTER={x:550,y:300};
 export class GameError extends Error {constructor(message,status=400,code){super(message);this.status=status;this.code=code}}
 const fail=(message,status)=>{throw new GameError(message,status)};
@@ -31,7 +32,7 @@ function start(r,now){
   if(r.players.some(p=>!connected(p,now)))fail('Wait for everyone to reconnect, or remove absent players.');
   const chosen=crypto.getRandomValues(new Uint32Array(1))[0]%r.players.length;
   r.round++;r.inputEpoch=(r.inputEpoch||0)+1;r.phase='reveal';r.bodies=[];r.meeting=null;r.clock=0;r.winner=null;r.reason='';r.meetingLock=8;r.paused=false;
-  r.players.forEach((p,i)=>Object.assign(p,{alive:true,impostor:i===chosen,tasks:[i%5,(i+2)%5,(i+3)%5],completed:[],x:460+i*60,y:350,ready:false,work:0,hold:0,target:null,latched:false,cooldown:KILL_COOLDOWN_SECONDS,meetings:1,lastStep:now,left:false}));
+  r.players.forEach((p,i)=>Object.assign(p,{alive:true,impostor:i===chosen,tasks:tasksFor(i,r.round),completed:[],x:460+i*60,y:350,ready:false,work:0,hold:0,target:null,latched:false,cooldown:KILL_COOLDOWN_SECONDS,meetings:1,lastStep:now,left:false}));
 }
 function gather(r,p,body){
   r.inputEpoch=(r.inputEpoch||0)+1;r.phase='meeting';r.meeting={number:(r.meeting?.number||0)+1,reason:body?`${p.name} reported ${body.name}’s body.`:`${p.name} called an emergency meeting.`,votes:{},chat:[],result:null};
