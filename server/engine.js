@@ -2,7 +2,7 @@ import {advancePosition} from '../web/movement.js';
 // Only the server owns roles, movement, task completion, attacks, and votes.
 export const KILL_COOLDOWN_SECONDS=10;
 export const PHANTOM_SECONDS=15;
-export const VOTING_SECONDS=60;
+export const VOTING_SECONDS=30;
 export function specialRoleFor(impostor,coin=crypto.getRandomValues(new Uint8Array(1))[0]){return coin<128?(impostor?'phantom':'noisemaker'):null;}
 export const COLORS=['#fb887c','#78c9f6','#c0a0f7','#f5cc70','#80d4ab','#efa1d5','#c4d0e2','#dfb58d','#7c9bff','#e0e780','#b69ce5','#7bdad9','#f4ad79','#a9c789','#d68eb2'];
 export const MAX_PLAYERS=15;
