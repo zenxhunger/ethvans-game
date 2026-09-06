@@ -35,3 +35,19 @@ test('D1 storage SQL executes correctly, survives store recreation, and rejects 
   };
   const store=new D1Store(binding);const r=createRoom('D1TEST','secret','Player');assert.equal(await store.create(r),true);assert.equal(await store.create(r),false);const a=await store.get(r.code),b=await store.get(r.code);a.room.phase='reveal';assert.equal(await store.save(r.code,a.room,a.version),true);assert.equal(await store.save(r.code,b.room,b.version),false);assert.equal((await new D1Store(binding).get(r.code)).room.phase,'reveal');db.close();
 });
+test('kill cooldown is ten seconds at launch, after kills, and after meetings',()=>{
+  const r=setup();launch(r);
+  const imp=r.players.find(p=>p.impostor),victims=r.players.filter(p=>!p.impostor);
+  assert.equal(view(r,imp,now).me.cooldown,10);
+  Object.assign(imp,{x:400,y:280});Object.assign(victims[0],{x:400,y:280});
+  r.clock=10;for(let n=0;n<10&&victims[0].alive;n++)hold(r,imp,.1);
+  assert.equal(victims[0].alive,false);
+  const deadline=imp.cooldown;assert.ok(Math.abs(deadline-r.clock-10)<1e-8);
+  Object.assign(imp,{x:800,y:280});Object.assign(victims[1],{x:800,y:280});
+  release(r,imp);r.clock=deadline-1;hold(r,imp,.8);assert.equal(victims[1].alive,true);
+  release(r,imp);r.clock=deadline;hold(r,imp,.8);assert.equal(victims[1].alive,false);
+  Object.assign(imp,{x:550,y:300});r.clock+=20;release(r,imp);hold(r,imp,.8);
+  assert.equal(r.phase,'meeting');r.players.forEach((p,i)=>{if(p.alive)send(r,i,'vote',{target:'skip'})});
+  r.players.forEach((_,i)=>send(r,i,'ready'));assert.equal(r.phase,'playing');
+  assert.equal(view(r,imp,now).me.cooldown,10);
+});

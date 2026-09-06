@@ -11,6 +11,6 @@ setup();run("votes=[String(players.findIndex(p=>p.impostor)),String(players.find
 setup();run("votes=['0','1','skip','skip'];resolveVote()");assert.equal(run('living().length'),4);
 setup();run("votes=['0','0','1','1'];resolveVote()");assert.equal(run('living().length'),4);
 setup();run("let ghost=crew()[0];ghost.alive=false;ghost.x=stations[ghost.tasks[0]].x;ghost.y=stations[ghost.tasks[0]].y;keys[ghost.action]=true;for(let n=0;n<82;n++)update(.05)");assert.equal(run('ghost.completed.length'),1);
-setup();run("let imp=players.find(p=>p.impostor),victim=crew()[0];imp.x=victim.x=400;imp.y=victim.y=280;imp.cooldown=0;keys[imp.action]=true;for(let n=0;n<13;n++)update(.05)");assert.equal(run('victim.alive'),false);assert.equal(run('bodies.length'),1);assert.ok(run('imp.cooldown>13'));
+setup();run("let imp=players.find(p=>p.impostor),victim=crew()[0];imp.x=victim.x=400;imp.y=victim.y=280;imp.cooldown=0;keys[imp.action]=true;for(let n=0;n<13;n++)update(.05)");assert.equal(run('victim.alive'),false);assert.equal(run('bodies.length'),1);assert.ok(run('imp.cooldown>9 && imp.cooldown<=10'));
 run("keys={};let reporter=crew().find(p=>p.alive);reporter.x=bodies[0].x;reporter.y=bodies[0].y;keys[reporter.action]=true;for(let n=0;n<13;n++)update(.05)");assert.equal(run('mode'),'meeting');assert.ok(run('players.every(p=>Math.abs(dist(p,button)-75)<.001)'));
 console.log('8 round checks passed: roles, tasks, elimination, ejection, skip, tie, ghost tasks, attack/report.');

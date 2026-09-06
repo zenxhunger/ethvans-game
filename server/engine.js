@@ -1,4 +1,5 @@
 // Only the server owns roles, movement, task completion, attacks, and votes.
+export const KILL_COOLDOWN_SECONDS=10;
 export const COLORS=['#fb887c','#78c9f6','#c0a0f7','#f5cc70'];
 export const STATIONS=[{x:190,y:135,room:'NAVIGATION'},{x:910,y:135,room:'ELECTRICAL'},{x:190,y:455,room:'MED BAY'},{x:910,y:455,room:'ENGINE ROOM'},{x:550,y:100,room:'COMMS'}];
 export const CENTER={x:550,y:300};
@@ -29,7 +30,7 @@ function start(r,now){
   if(r.players.some(p=>!connected(p,now)))fail('Wait for everyone to reconnect, or remove absent players.');
   const chosen=crypto.getRandomValues(new Uint32Array(1))[0]%r.players.length;
   r.round++;r.phase='reveal';r.bodies=[];r.meeting=null;r.clock=0;r.winner=null;r.reason='';r.meetingLock=8;r.paused=false;
-  r.players.forEach((p,i)=>Object.assign(p,{alive:true,impostor:i===chosen,tasks:[i%5,(i+2)%5,(i+3)%5],completed:[],x:460+i*60,y:350,ready:false,work:0,hold:0,target:null,latched:false,cooldown:12,meetings:1,lastStep:now,left:false}));
+  r.players.forEach((p,i)=>Object.assign(p,{alive:true,impostor:i===chosen,tasks:[i%5,(i+2)%5,(i+3)%5],completed:[],x:460+i*60,y:350,ready:false,work:0,hold:0,target:null,latched:false,cooldown:KILL_COOLDOWN_SECONDS,meetings:1,lastStep:now,left:false}));
 }
 function gather(r,p,body){
   r.phase='meeting';r.meeting={number:(r.meeting?.number||0)+1,reason:body?`${p.name} reported ${body.name}’s body.`:`${p.name} called an emergency meeting.`,votes:{},chat:[],result:null};
@@ -58,7 +59,7 @@ function move(r,p,input,dt){
   if(p.latched)return;p.hold+=dt;if(p.hold<.6)return;p.latched=true;
   if(t.kind==='report'){gather(r,p,t.body);return}
   if(t.kind==='meeting'&&p.meetings&&r.clock>=r.meetingLock){p.meetings--;gather(r,p);return}
-  if(t.kind==='kill'&&r.clock>=p.cooldown){t.victim.alive=false;t.victim.work=0;r.bodies.push({id:t.victim.id,name:t.victim.name,color:t.victim.color,x:t.victim.x,y:t.victim.y});p.cooldown=r.clock+14;checkWin(r)}
+  if(t.kind==='kill'&&r.clock>=p.cooldown){t.victim.alive=false;t.victim.work=0;r.bodies.push({id:t.victim.id,name:t.victim.name,color:t.victim.color,x:t.victim.x,y:t.victim.y});p.cooldown=r.clock+KILL_COOLDOWN_SECONDS;checkWin(r)}
 }
 function resolve(r){
   if(!alive(r).every(p=>Object.hasOwn(r.meeting.votes,p.id)))return;
@@ -79,7 +80,7 @@ function maintenance(r,now){
   if(r.phase==='playing'&&!r.paused&&!paused)r.clock+=Math.min(.5,Math.max(0,(now-r.lastTick)/1000));
   if(paused!==r.paused)r.players.forEach(p=>{p.lastStep=now;p.work=0;p.hold=0});
   r.paused=paused;r.lastTick=now;
-  if(!paused&&['reveal','results'].includes(r.phase)&&r.players.every(p=>p.ready)){r.phase='playing';r.bodies=[];r.players.forEach(p=>{p.lastStep=now;p.hold=0;p.work=0;p.latched=false;p.cooldown=Math.max(p.cooldown,r.clock+8)});r.meetingLock=r.clock+8;}
+  if(!paused&&['reveal','results'].includes(r.phase)&&r.players.every(p=>p.ready)){r.phase='playing';r.bodies=[];r.players.forEach(p=>{p.lastStep=now;p.hold=0;p.work=0;p.latched=false;p.cooldown=Math.max(p.cooldown,r.clock+KILL_COOLDOWN_SECONDS)});r.meetingLock=r.clock+8;}
   if(!r.players.some(p=>p.id===r.host&&connected(p,now)))r.host=r.players.find(p=>connected(p,now))?.id||r.host;
 }
 export function apply(r,token,command={},now=Date.now()){
@@ -91,7 +92,7 @@ export function apply(r,token,command={},now=Date.now()){
   if(type==='start'){if(p.id!==r.host)fail('Only the host can start the round.',403);if(r.phase!=='lobby')fail('The round already started.');start(r,now)}
   else if(type==='ready'){
     if(!['reveal','results'].includes(r.phase))fail('There is nothing to confirm yet.');p.ready=true;
-    if(!r.paused&&r.players.every(q=>q.ready)){r.phase='playing';r.bodies=[];r.players.forEach(q=>{q.lastStep=now;q.work=0;q.hold=0;q.latched=false;q.cooldown=Math.max(q.cooldown,r.clock+8)});r.meetingLock=r.clock+8}
+    if(!r.paused&&r.players.every(q=>q.ready)){r.phase='playing';r.bodies=[];r.players.forEach(q=>{q.lastStep=now;q.work=0;q.hold=0;q.latched=false;q.cooldown=Math.max(q.cooldown,r.clock+KILL_COOLDOWN_SECONDS)});r.meetingLock=r.clock+8}
   }
   else if(type==='vote'){
     if(r.phase!=='meeting'||!p.alive)fail('Only living players can vote in a meeting.');
