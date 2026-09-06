@@ -41,7 +41,7 @@ function start(r,now){
   if(r.players.length<2)fail('At least 2 players are needed. 3–4 is best.');
   if(r.players.some(p=>!connected(p,now)))fail('Wait for everyone to reconnect, or remove absent players.');
   const chosen=new Set(shuffled(r.players.map((_,i)=>i)).slice(0,impostorCount(r.players.length)));
-  r.round++;r.inputEpoch=(r.inputEpoch||0)+1;r.phase='reveal';r.bodies=[];r.meeting=null;r.clock=0;r.winner=null;r.reason='';r.meetingLock=8;r.paused=false;
+  r.round++;r.inputEpoch=(r.inputEpoch||0)+1;r.phase='reveal';r.phaseRemaining=5000;r.bodies=[];r.meeting=null;r.clock=0;r.winner=null;r.reason='';r.meetingLock=8;r.paused=false;
   r.players.forEach((p,i)=>Object.assign(p,{alive:true,impostor:chosen.has(i),specialRole:null,invisibleUntil:0,noiseUsed:false,bodyAlert:null,tasks:tasksFor(i,r.round),completed:[],...spawn(i),ready:false,work:0,hold:0,target:null,latched:false,cooldown:KILL_COOLDOWN_SECONDS,meetings:1,lastStep:now,left:false}));assignSpecialRoles(r.players);
 }
 function gather(r,p,body){
@@ -78,7 +78,7 @@ function resolve(r){
   const ranked=Object.entries(totals).sort((a,b)=>b[1]-a[1]);const id=ranked[0]?.[0];const eject=id&&id!=='skip'&&(!ranked[1]||ranked[0][1]>ranked[1][1])?r.players.find(p=>p.id===id):null;
   r.meeting.result={text:eject?`${eject.name} was ejected. ${eject.impostor?'They were the impostor!':'They were a crewmate.'}`:'Nobody was ejected. The crew skipped or the vote was tied.',totals};
   if(eject){eject.alive=false;if(eject.impostor&&!r.players.some(q=>q.impostor&&q.alive)){conclude(r,'crew',r.meeting.result.text);return}checkWin(r);if(r.phase==='ended')return}
-  r.phase='results';r.players.forEach(p=>p.ready=false);
+  r.phase='results';r.phaseRemaining=3000;r.players.forEach(p=>p.ready=false);
 }
 function maintenance(r,now){
   if(r.phase==='lobby'){
@@ -88,10 +88,11 @@ function maintenance(r,now){
   const disconnected=r.players.filter(p=>!connected(p,now));
   if(['reveal','playing','meeting','results'].includes(r.phase)&&disconnected.some(p=>p.left||now-p.seen>=60000))conclude(r,'abandoned','A player left the round. Return to the lobby to play again.');
   const paused=disconnected.length>0&&['reveal','playing','meeting','results'].includes(r.phase);
+  if(['reveal','results'].includes(r.phase)){if(!Number.isFinite(r.phaseRemaining))r.phaseRemaining=r.phase==='reveal'?5000:3000;else if(!r.paused&&!paused)r.phaseRemaining=Math.max(0,r.phaseRemaining-Math.max(0,now-r.lastTick));}
   if(r.phase==='playing'&&!r.paused&&!paused)r.clock+=Math.min(.5,Math.max(0,(now-r.lastTick)/1000));
   if(paused!==r.paused){r.inputEpoch=(r.inputEpoch||0)+1;r.players.forEach(p=>{p.lastStep=now;p.inputAt=now;p.inputCredit=.1;p.work=0;p.hold=0});}
   r.paused=paused;r.lastTick=now;
-  if(!paused&&['reveal','results'].includes(r.phase)&&r.players.every(p=>p.ready)){r.inputEpoch=(r.inputEpoch||0)+1;r.phase='playing';r.bodies=[];r.players.forEach(p=>{p.lastStep=now;p.inputAt=now;p.inputCredit=.1;p.hold=0;p.work=0;p.latched=false;p.cooldown=Math.max(p.cooldown,r.clock+KILL_COOLDOWN_SECONDS)});r.meetingLock=r.clock+8;}
+  if(!paused&&['reveal','results'].includes(r.phase)&&r.phaseRemaining<=0){r.inputEpoch=(r.inputEpoch||0)+1;r.phase='playing';r.bodies=[];r.players.forEach(p=>{p.lastStep=now;p.inputAt=now;p.inputCredit=.1;p.hold=0;p.work=0;p.latched=false;p.cooldown=Math.max(p.cooldown,r.clock+KILL_COOLDOWN_SECONDS)});r.meetingLock=r.clock+8;}
   if(!r.players.some(p=>p.id===r.host&&connected(p,now)))r.host=r.players.find(p=>connected(p,now))?.id||r.host;
 }
 export function apply(r,token,command={},now=Date.now()){
@@ -111,10 +112,7 @@ export function apply(r,token,command={},now=Date.now()){
   if(seq<=p.seq)return view(r,p,now);p.seq=seq;
   const type=command.type||'sync';
   if(type==='start'){if(p.id!==r.host)fail('Only the host can start the round.',403);if(r.phase!=='lobby')fail('The round already started.');start(r,now)}
-  else if(type==='ready'){
-    if(!['reveal','results'].includes(r.phase))fail('There is nothing to confirm yet.');p.ready=true;
-    if(!r.paused&&r.players.every(q=>q.ready)){r.inputEpoch=(r.inputEpoch||0)+1;r.phase='playing';r.bodies=[];r.players.forEach(q=>{q.lastStep=now;q.inputAt=now;q.inputCredit=.1;q.work=0;q.hold=0;q.latched=false;q.cooldown=Math.max(q.cooldown,r.clock+KILL_COOLDOWN_SECONDS)});r.meetingLock=r.clock+8}
-  }
+  else if(type==='ready'){/* Older tabs may still send Ready; the timer alone starts play. */}
   else if(type==='vote'){
     if(r.phase!=='meeting'||!p.alive)fail('Only living players can vote in a meeting.');
     if(Object.hasOwn(r.meeting.votes,p.id))fail('Your vote is already locked.');
@@ -164,5 +162,5 @@ export function apply(r,token,command={},now=Date.now()){
 }
 export function view(r,p,now=Date.now()){
   const ended=r.phase==='ended';const me={vitals:p.specialRole==='scientist'&&r.phase==='playing'?r.players.map(q=>({name:q.name,color:q.color,alive:q.alive})):null,teammates:p.impostor?r.players.filter(q=>q.impostor&&q!==p).map(q=>q.name):[],specialRole:p.specialRole||null,invisibleFor:r.phase==='playing'?Math.max(0,(p.invisibleUntil||0)-r.clock):0,noiseUsed:!!p.noiseUsed,bodyAlert:r.phase==='playing'&&p.alive&&p.specialRole==='noisemaker'&&r.bodies.some(b=>b.id===p.bodyAlert?.id)?p.bodyAlert:null,id:p.id,slot:COLORS.indexOf(p.color),inputAck:p.inputAck||0,name:p.name,color:p.color,alive:p.alive,impostor:p.impostor,ready:p.ready,seq:p.seq,meetings:p.meetings,cooldown:Math.max(0,p.cooldown-r.clock),tasks:p.impostor?[]:p.tasks.map(i=>({id:i,name:STATIONS[i].room,done:p.completed.includes(i)})),work:p.work,action:targetFor(r,p)?.label||'Move to a task station, body, or meeting button',voted:!!r.meeting&&Object.hasOwn(r.meeting.votes,p.id)};
-  return{code:r.code,impostorCount:impostorCount(r.players.length),inputEpoch:r.inputEpoch||0,phase:r.phase,round:r.round,host:r.host,paused:r.paused,players:r.players.filter(q=>(q.alive||q.id===p.id||!p.alive||r.phase!=='playing')&&(r.phase!=='playing'||q.id===p.id||(q.invisibleUntil||0)<=r.clock)).map(q=>({id:q.id,name:q.name,color:q.color,x:q.x,y:q.y,alive:q.alive,ready:q.ready,connected:connected(q,now),...(ended?{impostor:q.impostor}:{})})),absent:r.players.filter(q=>!connected(q,now)).map(q=>q.name),bodies:r.bodies,me,progress:{done:crew(r).reduce((n,q)=>n+q.completed.length,0),total:r.phase==='lobby'?0:crew(r).length*3},meeting:r.meeting?{number:r.meeting.number,reason:r.meeting.reason,chat:r.meeting.chat,votedCount:Object.keys(r.meeting.votes).length,voterCount:alive(r).length,result:r.meeting.result}:null,winner:r.winner,reason:r.reason};
+  return{code:r.code,phaseSeconds:['reveal','results'].includes(r.phase)?Math.ceil((r.phaseRemaining??(r.phase==='reveal'?5000:3000))/1000):0,impostorCount:impostorCount(r.players.length),inputEpoch:r.inputEpoch||0,phase:r.phase,round:r.round,host:r.host,paused:r.paused,players:r.players.filter(q=>(q.alive||q.id===p.id||!p.alive||r.phase!=='playing')&&(r.phase!=='playing'||q.id===p.id||(q.invisibleUntil||0)<=r.clock)).map(q=>({id:q.id,name:q.name,color:q.color,x:q.x,y:q.y,alive:q.alive,ready:q.ready,connected:connected(q,now),...(ended?{impostor:q.impostor}:{})})),absent:r.players.filter(q=>!connected(q,now)).map(q=>q.name),bodies:r.bodies,me,progress:{done:crew(r).reduce((n,q)=>n+q.completed.length,0),total:r.phase==='lobby'?0:crew(r).length*3},meeting:r.meeting?{number:r.meeting.number,reason:r.meeting.reason,chat:r.meeting.chat,votedCount:Object.keys(r.meeting.votes).length,voterCount:alive(r).length,result:r.meeting.result}:null,winner:r.winner,reason:r.reason};
 }

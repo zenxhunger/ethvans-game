@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import {createRoom,addPlayer,apply,view,specialRoleFor,assignSpecialRoles} from '../server/engine.js';
 function setup(phantom=true){
  const r=createRoom('ABC234','a','A',100000);for(const token of ['b','c','d'])addPlayer(r,token,token,100000);
- apply(r,'a',{type:'start',seq:1},100000);for(const p of r.players)apply(r,p.token,{type:'ready',seq:p.seq+1},100000);
+ apply(r,'a',{type:'start',seq:1},100000);r.players.forEach(p=>p.seen=105000);for(const p of r.players)apply(r,p.token,{type:'sync',seq:p.seq+1},105000);
  const killer=r.players.find(p=>p.impostor),crew=r.players.filter(p=>!p.impostor);
  r.players.forEach(p=>{p.specialRole=null;p.x=650;p.y=400});killer.specialRole=phantom?'phantom':null;killer.x=460;killer.y=350;killer.cooldown=0;crew[0].x=480;crew[0].y=350;crew[1].specialRole='noisemaker';
- return {r,killer,crew,now:100000};
+ return {r,killer,crew,now:105000};
 }
 function kill(g){for(let i=0;i<4;i++){g.now+=200;g.r.players.forEach(p=>p.seen=g.now);apply(g.r,g.killer.token,{type:'sync',seq:g.killer.seq+1,input:{action:true}},g.now);}}
 test('exactly half of coin outcomes grant each appropriate special role',()=>{
