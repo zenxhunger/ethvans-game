@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRoom,addPlayer,apply,view,specialRoleFor,assignSpecialRoles} from '../server/engine.js';
 function setup(phantom=true){
- const r=createRoom('ABC234','a','A',100000);for(const token of ['b','c','d'])addPlayer(r,token,token,100000);
+ const r=createRoom('ABC234','a','A',100000);for(const token of ['b','c','d','e'])addPlayer(r,token,token,100000);
  apply(r,'a',{type:'start',seq:1},100000);r.players.forEach(p=>p.seen=105000);for(const p of r.players)apply(r,p.token,{type:'sync',seq:p.seq+1},105000);
- const killer=r.players.find(p=>p.impostor),crew=r.players.filter(p=>!p.impostor);
+ const killer=r.players.find(p=>p.impostor);r.players.forEach(p=>p.impostor=p===killer);const crew=r.players.filter(p=>!p.impostor);
  r.players.forEach(p=>{p.specialRole=null;p.x=650;p.y=400});killer.specialRole=phantom?'phantom':null;killer.x=460;killer.y=350;killer.cooldown=0;crew[0].x=480;crew[0].y=350;crew[1].specialRole='noisemaker';
  return {r,killer,crew,now:105000};
 }
@@ -38,7 +38,7 @@ test('special roles never repeat, at most one impostor gets one, and failed roll
 });
 test('Scientist alone receives vitals with no locations or roles, including invisible and dead players',()=>{
  const g=setup(),scientist=g.crew[1];scientist.specialRole='scientist';kill(g);
- const vitals=view(g.r,scientist,g.now).me.vitals;assert.equal(vitals.length,4);
+ const vitals=view(g.r,scientist,g.now).me.vitals;assert.equal(vitals.length,5);
  assert.equal(vitals.find(p=>p.name===g.crew[0].name).alive,false);
  assert.equal(vitals.find(p=>p.name===g.killer.name).alive,true);
  assert.ok(vitals.every(p=>Object.keys(p).sort().join(',')==='alive,color,name'));

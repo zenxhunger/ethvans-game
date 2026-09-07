@@ -19,7 +19,7 @@ Each eligible player gets a 50% special-role roll, in random order, while unique
 - Tasks take 4 seconds. Reporting and meeting calls take 0.6 seconds. Killing takes a single press or tap, with no hold; range, walls, and the 10-second cooldown still apply.
 - Report nearby bodies or use the central meeting button. Each player gets one emergency meeting per round; body reports are unlimited.
 - Discuss in meeting chat, then vote once within 30 seconds. Missing votes become Skip when the timer expires; voting ends early if everyone votes. The timer pauses during a disconnection. Ties and skips eject nobody. Vote results show for three seconds, then play resumes automatically without Ready buttons.
-- Crewmates win by completing all tasks (including ghost tasks) or ejecting the impostor. The impostor must eliminate every living crewmate.
+- Crewmates win by completing all tasks (including ghost tasks) or ejecting the impostor. The impostor team wins when no living crewmates remain, or when exactly one living crewmate and one living impostor remain. A two-player round therefore ends in an impostor win after the role reveal.
 - Brief disconnects pause play. Refreshing the same tab restores its seat. After a 60-second absence the round ends; the remaining crew can return to the lobby. Rooms expire after two inactive hours.
 
 ## Development

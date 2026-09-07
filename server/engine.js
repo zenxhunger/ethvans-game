@@ -37,7 +37,7 @@ export function createRoom(code,token,name,now=Date.now()){
   addPlayer(r,token,name,now);return r;
 }
 function conclude(r,winner,reason){r.inputEpoch=(r.inputEpoch||0)+1;r.phase='ended';r.winner=winner;r.reason=reason;r.players.forEach(p=>p.work=0)}
-function checkWin(r){if(!r.players.some(p=>p.impostor&&p.alive))conclude(r,'crew','Every impostor has been ejected.');else if(!crew(r).some(p=>p.alive))conclude(r,'impostor','No living crewmates remain aboard.');else if(crew(r).every(p=>p.completed.length===p.tasks.length))conclude(r,'crew','Every crew task is complete. The station is safe.')}
+function checkWin(r){if(!r.players.some(p=>p.impostor&&p.alive))conclude(r,'crew','Every impostor has been ejected.');else if(crew(r).filter(p=>p.alive).length===1&&r.players.filter(p=>p.impostor&&p.alive).length===1)conclude(r,'impostor','Only one crewmate and one impostor remain. The impostor wins!');else if(!crew(r).some(p=>p.alive))conclude(r,'impostor','No living crewmates remain aboard.');else if(crew(r).every(p=>p.completed.length===p.tasks.length))conclude(r,'crew','Every crew task is complete. The station is safe.')}
 function start(r,now){
   if(r.players.length<2)fail('At least 2 players are needed. 3–4 is best.');
   if(r.players.some(p=>!connected(p,now)))fail('Wait for everyone to reconnect, or remove absent players.');
@@ -98,7 +98,7 @@ function maintenance(r,now){
   if(r.phase==='playing'&&!r.paused&&!paused)r.clock+=Math.min(.5,Math.max(0,(now-r.lastTick)/1000));
   if(paused!==r.paused){r.inputEpoch=(r.inputEpoch||0)+1;r.players.forEach(p=>{p.lastStep=now;p.inputAt=now;p.inputCredit=.1;p.work=0;p.hold=0});}
   r.paused=paused;r.lastTick=now;
-  if(!paused&&['reveal','results'].includes(r.phase)&&r.phaseRemaining<=0){r.inputEpoch=(r.inputEpoch||0)+1;r.phase='playing';r.bodies=[];r.players.forEach(p=>{p.lastStep=now;p.inputAt=now;p.inputCredit=.1;p.hold=0;p.work=0;p.latched=false;p.cooldown=Math.max(p.cooldown,r.clock+KILL_COOLDOWN_SECONDS)});r.meetingLock=r.clock+8;}
+  if(!paused&&['reveal','results'].includes(r.phase)&&r.phaseRemaining<=0){r.inputEpoch=(r.inputEpoch||0)+1;r.phase='playing';r.bodies=[];r.players.forEach(p=>{p.lastStep=now;p.inputAt=now;p.inputCredit=.1;p.hold=0;p.work=0;p.latched=false;p.cooldown=Math.max(p.cooldown,r.clock+KILL_COOLDOWN_SECONDS)});r.meetingLock=r.clock+8;checkWin(r);}
   if(!r.players.some(p=>p.id===r.host&&connected(p,now)))r.host=r.players.find(p=>connected(p,now))?.id||r.host;
 }
 export function apply(r,token,command={},now=Date.now()){

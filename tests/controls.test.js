@@ -5,7 +5,7 @@ import {LocalKeyboard,mappedInput} from '../web/input.js';
 import {acquireSeatLock,savedSeatForRoom} from '../web/seat.js';
 import {createRoom,addPlayer,apply,view} from '../server/engine.js';
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-function game(){let now=100000;const room=createRoom('ABC234','a','First',now);addPlayer(room,'b','Second',now);apply(room,'a',{seq:1,type:'start'},now);now+=5000;room.players.forEach(p=>p.seen=now);apply(room,'a',{seq:2,type:'sync'},now);apply(room,'b',{seq:1,type:'ready'},now);return{room,now};}
+function game(){let now=100000;const room=createRoom('ABC234','a','First',now);addPlayer(room,'b','Second',now);addPlayer(room,'c','Third',now);apply(room,'a',{seq:1,type:'start'},now);now+=5000;room.players.forEach(p=>p.seen=now);apply(room,'a',{seq:2,type:'sync'},now);apply(room,'b',{seq:1,type:'ready'},now);return{room,now};}
 function samples(first,count,input={x:1,y:0,action:false},dt=.02){return Array.from({length:count},(_,i)=>({id:first+i,dt,...input}));}
 test('local movement responds before a network response, reconciles acknowledged samples, and preserves newer input',()=>{
  const {room}=game(),p=room.players[0],movement=new PredictedMovement();movement.receive(view(room,p));
