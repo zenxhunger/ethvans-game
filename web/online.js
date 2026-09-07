@@ -27,7 +27,7 @@ function save(){try{if(session)sessionStorage.setItem('orbit-seat',JSON.stringif
 function panel(html){$('#overlay').innerHTML=`<div class="panel">${html}</div>`;keyboard.release();resetStick();keys={}}
 function home(){
   seatLock?.release();seatLock=null;keyboard.setSeat(null);movement.reset();
-  document.body.dataset.phase='home';state=null;viewKey='';session=null;save();clearTimeout(pollTimer);running=false;pending=[];modal=false;$('#leave').hidden=true;$('#private-panel').hidden=true;$('#scientist-panel').hidden=true;$('#voting-clock').hidden=true;vitalsOpen=false;$('#touch-controls').hidden=true;$('#phase').textContent='PRE-FLIGHT';$('#room-label').textContent='';$('#taskCount').textContent='—';$('#progress').style.width='0%';$('#identity').textContent='SEPARATE SCREENS. SAME GAME.';$('#action-hint').textContent='Create a room and send the invite to your friends.';connection('');updateControlGuide();
+  document.body.dataset.phase='home';state=null;viewKey='';session=null;save();clearTimeout(pollTimer);running=false;pending=[];modal=false;$('#leave').hidden=true;$('#private-panel').hidden=true;$('#scientist-panel').hidden=true;$('#voting-clock').hidden=true;$('#kill-cooldown').hidden=true;vitalsOpen=false;$('#touch-controls').hidden=true;$('#phase').textContent='PRE-FLIGHT';$('#room-label').textContent='';$('#taskCount').textContent='—';$('#progress').style.width='0%';$('#identity').textContent='SEPARATE SCREENS. SAME GAME.';$('#action-hint').textContent='Create a room and send the invite to your friends.';connection('');updateControlGuide();
   const code=new URLSearchParams(location.search).get('room')||'';
   panel(`<span class="tag">BRING YOUR CREW</span><h2>Play together, wherever.</h2><p>Computers and phones play in the same room. Each person opens this link on their own device, enters a name, and joins with the room code. No app download needed.</p><form id="room-form" class="room-form"><label for="name">Your name</label><input id="name" name="name" maxlength="18" autocomplete="nickname" placeholder="What should your crew call you?" required><div class="form-row"><button class="primary" id="create" type="submit">Create a room →</button></div><div class="divider">OR JOIN YOUR FRIENDS</div><label for="code">Room code</label><div class="form-row"><input id="code" name="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123" value="${esc(code.toUpperCase())}"><button class="secondary" id="join" type="button">Join room</button></div></form><p class="note">2–15 players · 1 impostor for 2–4, 2 for 5–7, 3 for 8–15<br>Computer: keyboard · Phone: touch controls<br>Each player has their own view and private role.</p>`);
   $('#room-form').onsubmit=e=>{e.preventDefault();enter(e.submitter?.id!=='create'&&!!$('#code').value.trim())};$('#join').onclick=()=>enter(true);$('#code').addEventListener('input',e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z2-9]/g,''));
@@ -67,6 +67,11 @@ function specialRoleText(){
 }
 function render(){
   if(!state)return;
+  const killHUD=$('#kill-cooldown'),killSeconds=$('#kill-seconds');
+  killHUD.hidden=state.phase!=='playing'||!state.me.impostor||!state.me.alive;
+  const remaining=Math.max(0,Math.ceil(state.me.cooldown||0));
+  killSeconds.hidden=remaining===0;killSeconds.textContent=remaining?`${remaining}`:'';
+  killHUD.classList.toggle('ready',remaining===0);killHUD.setAttribute('aria-label',remaining?`Kill cooldown: ${remaining} seconds`:'Kill ready');
   $('#voting-clock').hidden=state.phase!=='meeting';
   if(state.phase==='meeting'){const seconds=Math.max(0,state.meeting.secondsLeft??30);$('#voting-seconds').textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;$('#voting-clock').classList.toggle('urgent',seconds<=10);$('#voting-clock-note').textContent=state.paused?'Paused · Waiting for reconnection':'Missing votes count as Skip';}
   if(modal)return;
