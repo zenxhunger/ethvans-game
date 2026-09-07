@@ -28,3 +28,8 @@ test('rotating tasks cover all rooms without duplicate assignments and cameras r
  const edge=cameraFor({x:WORLD.maxX,y:WORLD.maxY},'playing');assert.equal(edge.zoom,2.2);assert.ok(edge.x>1000);assert.ok(edge.y>700);
  const overview=cameraFor(null,'meeting');assert.ok(WORLD.width*overview.zoom<=1100);assert.ok(WORLD.height*overview.zoom<=590);
 });
+test('ghosts cross walls without being snapped back, but stay within station bounds',()=>{
+ const start={x:100,y:150};const living=advancePosition(start,{x:-1,y:0},.5);const ghost=advancePosition(start,{x:-1,y:0},.5,true);
+ assert.ok(living.x>=86);assert.equal(ghost.x,WORLD.minX);
+ const voidPosition={x:360,y:150};const moved=advancePosition(voidPosition,{x:1,y:0},.1,true);assert.equal(moved.x,375.5);assert.equal(moved.y,150);
+});

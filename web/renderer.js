@@ -14,10 +14,10 @@ label('CAFETERIA',550,231,10,'#8ca1ab');ctx.setLineDash([5,10]);ctx.strokeStyle=
 const positions=new Map();
 export function renderStation(state,dt){
   mode=state?.phase||'lobby';bodies=state?.bodies||[];
-  players=(state?.players||[]).map(p=>{let old=positions.get(p.id);if(p.predicted||!old||Math.hypot(old.x-p.x,old.y-p.y)>100||mode!=='playing')old={x:p.x,y:p.y};const blend=Math.min(1,dt*18);old.x+=(p.x-old.x)*blend;old.y+=(p.y-old.y)*blend;positions.set(p.id,old);return{...p,...old,name:p.name+(p.id===state.me.id?' · YOU':''),invisible:p.id===state.me.id&&state.me.invisibleFor>0,work:p.id===state.me.id?state.me.work:0}});
+  players=(state?.players||[]).map(p=>{let old=positions.get(p.id);if(p.predicted||!old||Math.hypot(old.x-p.x,old.y-p.y)>100||mode!=='playing')old={x:p.x,y:p.y};const blend=1-Math.exp(-dt*12);old.x+=(p.x-old.x)*blend;old.y+=(p.y-old.y)*blend;positions.set(p.id,old);return{...p,...old,name:p.name+(p.id===state.me.id?' · YOU':''),invisible:p.id===state.me.id&&state.me.invisibleFor>0,work:p.id===state.me.id?state.me.work:0}});
   const self=players.find(p=>p.id===state?.me.id);
   const camera=cameraFor(self,mode,canvas.width,canvas.height);
-  if(mode==='playing'&&self){players=players.filter(p=>p.id===self.id||clearPassage(self,p));bodies=bodies.filter(b=>clearPassage(self,b));}
+  if(mode==='playing'&&self&&self.alive){players=players.filter(p=>p.id===self.id||clearPassage(self,p));bodies=bodies.filter(b=>clearPassage(self,b));}
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.save();
   ctx.scale(camera.zoom,camera.zoom);

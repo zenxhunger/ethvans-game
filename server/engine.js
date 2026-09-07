@@ -59,7 +59,7 @@ export function targetFor(r,p){
   return null;
 }
 function move(r,p,input,dt){
-  Object.assign(p,advancePosition(p,input,dt));
+  Object.assign(p,advancePosition(p,input,dt,!p.alive));
   const t=targetFor(r,p),id=t?`${t.kind}:${t.id}`:null;
   if(p.target!==id){p.hold=0;p.work=0;p.target=id}
   if(!input?.action){p.work=0;p.hold=0;p.latched=false;return}

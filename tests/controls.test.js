@@ -84,3 +84,10 @@ test('single-device players can use either WASD or arrows; shared players have i
   assert.equal(stick.end(1),true);assert.deepEqual(stick.input,{});
   stick.start(3);stick.move(3,-30,0,40);stick.reset();assert.equal(stick.pointer,null);assert.deepEqual(stick.input,{});
  });
+test('small reconciliation errors ease out while death and phase changes reset smoothing',()=>{
+ const {room}=game(),movement=new PredictedMovement();const initial=view(room,room.players[0]);movement.receive(initial);
+ const correction=structuredClone(initial);correction.players[0].x+=10;movement.receive(correction);
+ const shown=movement.rendered(1/60).players[0].x;assert.ok(shown>initial.players[0].x&&shown<correction.players[0].x);
+ for(let i=0;i<60;i++)movement.rendered(1/60);assert.ok(Math.abs(movement.rendered().players[0].x-correction.players[0].x)<.01);
+ correction.me.alive=false;correction.players[0].alive=false;correction.players[0].x=360;correction.players[0].y=150;movement.receive(correction);movement.step({x:1,y:0},.05);assert.equal(movement.position.x,367.75);
+});
