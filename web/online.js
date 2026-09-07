@@ -78,8 +78,8 @@ function render(){
   document.body.dataset.phase=state.phase;
   $('#scientist-panel').hidden=state.me.specialRole!=='scientist'||state.phase!=='playing';
   if($('#scientist-panel').hidden)vitalsOpen=false;
-  $('#vitals-readout').hidden=!vitalsOpen;$('#toggle-vitals').textContent=vitalsOpen?'Close vitals':'Check vitals';
-  if(vitalsOpen)$('#vitals-readout').innerHTML='<h3>Vitals · Alive or dead only</h3>'+state.me.vitals.map(p=>`<p><span>${esc(p.name)}</span> <b style="color:${p.alive?'#d7f985':'#fb887c'}">${p.alive?'Alive':'Dead'}</b></p>`).join('');
+  $('#vitals-readout').hidden=!vitalsOpen;$('#vitals-button-label').textContent=vitalsOpen?'Close vitals':'Check vitals';$('#toggle-vitals').setAttribute('aria-label',vitalsOpen?'Close vitals':'Check vitals');$('#toggle-vitals').setAttribute('aria-expanded',String(vitalsOpen));
+  if(vitalsOpen)$('#vitals-readout').innerHTML='<h3>Vitals · Alive or dead only</h3>'+state.me.vitals.map(p=>`<p><span>${esc(p.name)}</span> <b style="color:${p.alive?'#d7f985':'#fb887c'}"><span aria-hidden="true">${p.alive?'♥':'♡'}</span> ${p.alive?'Alive':'Dead'}</b></p>`).join('');
   $('#touch-action').textContent=state.me.cooldown>0&&state.me.impostor?`Attack in ${Math.ceil(state.me.cooldown)}s`:state.me.action?.startsWith('Eliminate')?'Tap to kill':state.me.action?.startsWith('Move to')?'Hold action':`Hold: ${state.me.action}`;
   keyboard.setSeat({code:state.code,id:state.me.id,name:state.me.name,slot:state.me.slot??['#fb887c','#78c9f6','#c0a0f7','#f5cc70'].indexOf(state.me.color)});
   updateControlGuide();const host=state.me.id===state.host;const key=[state.phase,state.round,state.me.id,state.me.alive,state.paused,state.me.ready,state.me.voted,host].join(':');

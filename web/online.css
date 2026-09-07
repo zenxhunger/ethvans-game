@@ -52,3 +52,5 @@
 .online .kill-cooldown strong{font-size:38px}
 .online[data-controls="touch"] .kill-cooldown{bottom:calc(172px + env(safe-area-inset-bottom))}
 @media(pointer:coarse) and (orientation:landscape) and (max-height:600px){.online[data-controls="touch"] .kill-cooldown{bottom:max(10px,env(safe-area-inset-bottom));right:18px;min-height:64px;padding:6px 14px}.online .kill-cooldown>span{font-size:48px}.online .kill-cooldown strong{font-size:30px}}
+
+#toggle-vitals{display:inline-flex;align-items:center;gap:12px;min-height:64px;padding:10px 18px;border:2px solid #f28ca7;border-radius:16px}.heart-icon{color:#ff87a6;font-size:42px;line-height:1}#vitals-readout b>span{font-size:24px;vertical-align:middle;margin-right:6px}
