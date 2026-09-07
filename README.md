@@ -16,7 +16,7 @@ Each eligible player gets a 50% special-role roll, in random order, while unique
 - On one computer, use Add player tab and join each window as a different player in the same browser/profile. For multiple monitors, open the game in Chrome, Edge, or Safari, drag the new tab out of the tab bar, and move its window to the other screen. Embedded preview tabs cannot be detached by the website. Keep any one game window focused: it forwards each player’s keys to their own window. Coral uses WASD / E, Azure arrows / slash, Violet IJKL / O, and Gold TFGH / Y. All windows must remain open; the browser cannot receive keyboard input while another app is focused.
 - Copied tabs cannot take over a player already open elsewhere; choose Join as a different player.
 - The impostor waits 10 seconds before the first kill, after each kill, and after a meeting.
-- Tasks take 4 seconds. Reporting, meeting calls, and attacks take 0.6 seconds.
+- Tasks take 4 seconds. Reporting and meeting calls take 0.6 seconds. Killing takes a single press or tap, with no hold; range, walls, and the 10-second cooldown still apply.
 - Report nearby bodies or use the central meeting button. Each player gets one emergency meeting per round; body reports are unlimited.
 - Discuss in meeting chat, then vote once within 30 seconds. Missing votes become Skip when the timer expires; voting ends early if everyone votes. The timer pauses during a disconnection. Ties and skips eject nobody. Vote results show for three seconds, then play resumes automatically without Ready buttons.
 - Crewmates win by completing all tasks (including ghost tasks) or ejecting the impostor. The impostor must eliminate every living crewmate.

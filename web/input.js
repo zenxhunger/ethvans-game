@@ -13,8 +13,8 @@ export function mappedInput(keys,slot,shared){
   return{x:Number(!!(keys.d||keys.ArrowRight))-Number(!!(keys.a||keys.ArrowLeft)),y:Number(!!(keys.s||keys.ArrowDown))-Number(!!(keys.w||keys.ArrowUp)),action:!!(keys.e||keys[' '])};
 }
 export class LocalKeyboard {
-  constructor({onFrame,onChange,channel,clientId=crypto.randomUUID(),now=()=>performance.now()}){
-    this.onFrame=onFrame;this.onChange=onChange;this.id=clientId;this.now=now;this.seat=null;this.peers=new Map();this.keys={};this.touch={};this.lastFrame=now();this.lastRemote=0;this.lastRemoteKeys={};this.lastSource=null;this.messageNumber=0;this.active=true;
+  constructor({onFrame,onChange,onAction,channel,clientId=crypto.randomUUID(),now=()=>performance.now()}){
+    this.onAction=onAction;this.onFrame=onFrame;this.onChange=onChange;this.id=clientId;this.now=now;this.seat=null;this.peers=new Map();this.keys={};this.touch={};this.lastFrame=now();this.lastRemote=0;this.lastRemoteKeys={};this.lastSource=null;this.messageNumber=0;this.active=true;
     this.channel=channel===undefined?(typeof BroadcastChannel==='function'?new BroadcastChannel('orbit-keyboard-v2'):null):channel;
     if(this.channel)this.channel.onmessage=e=>this.receive(e.data);
   }
@@ -35,6 +35,7 @@ export class LocalKeyboard {
       const fresh=!this.peers.has(m.source);this.peers.set(m.source,{seat:m.seat,seen:this.now(),lastMessage:this.peers.get(m.source)?.lastMessage||0});
       if(fresh){this.announce();this.onChange?.();}return;
     }
+    if(m.kind==='tap'&&this.peers.has(m.source)){if(mappedInput({[m.key]:true},this.controlSlot(),true).action)this.onAction?.();return;}
     if(m.kind==='bye'){this.peers.delete(m.source);this.onChange?.();return;}
     const peer=this.peers.get(m.source);if(!peer||m.kind!=='frame'||m.number<=peer.lastMessage)return;
     peer.lastMessage=m.number;peer.seen=this.now();
@@ -58,6 +59,6 @@ export class LocalKeyboard {
     }
   }
   release(){this.keys={};this.touch={};if(this.seat&&this.shared())this.send({kind:'frame',room:this.seat.code,number:++this.messageNumber,keys:{},dt:0});}
-  key(key,down){if(!ALL_KEYS.has(key))return false;if(down)this.keys[key]=true;else delete this.keys[key];return true;}
+  key(key,down){if(!ALL_KEYS.has(key))return false;if(down){if(!this.keys[key]){if(mappedInput({[key]:true},this.controlSlot(),this.shared()).action)this.onAction?.();if(this.shared())this.send({kind:'tap',room:this.seat.code,key});}this.keys[key]=true;}else delete this.keys[key];return true;}
   close(){this.setSeat(null);this.channel?.close();}
 }

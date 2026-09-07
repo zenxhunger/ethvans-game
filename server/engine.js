@@ -68,7 +68,7 @@ function move(r,p,input,dt){
     if(!p.impostor&&(!p.tasks.includes(t.index)||p.completed.includes(t.index)))return;
     p.work+=dt;if(p.work>=4){p.work=0;if(!p.impostor){p.completed.push(t.index);checkWin(r)}}return;
   }
-  if(p.latched)return;p.hold+=dt;if(p.hold<.6)return;p.latched=true;
+  if(p.latched)return;p.hold+=dt;if(t.kind!=='kill'&&p.hold<.6)return;p.latched=true;
   if(t.kind==='report'){gather(r,p,t.body);return}
   if(t.kind==='meeting'&&p.meetings&&r.clock>=r.meetingLock){p.meetings--;gather(r,p);return}
   if(t.kind==='kill'&&r.clock>=p.cooldown){t.victim.alive=false;t.victim.work=0;r.bodies.push({id:t.victim.id,name:t.victim.name,color:t.victim.color,x:t.victim.x,y:t.victim.y});p.cooldown=r.clock+KILL_COOLDOWN_SECONDS;if(p.specialRole==='phantom')p.invisibleUntil=r.clock+PHANTOM_SECONDS;for(const q of r.players){if(q.alive&&!q.impostor&&q.specialRole==='noisemaker'&&!q.noiseUsed){q.noiseUsed=true;q.bodyAlert={id:t.victim.id,x:t.victim.x,y:t.victim.y};}}checkWin(r)}
@@ -142,6 +142,9 @@ export function apply(r,token,command={},now=Date.now()){
   else if(type==='leave'){
     p.left=true;if(r.phase==='lobby')r.players=r.players.filter(q=>q!==p);else if(r.phase!=='ended')conclude(r,'abandoned',`${p.name} left the round. Return to the lobby to play again.`);
     r.host=r.players.find(q=>connected(q,now))?.id||null;
+  }
+  else if(type==='attack'){
+    if(r.phase==='playing'&&!r.paused&&p.alive&&p.impostor&&r.clock>=p.cooldown&&targetFor(r,p)?.kind==='kill'){p.latched=false;move(r,p,{action:true},0);}
   }
   else if(type==='sync'){
     if(Array.isArray(command.samples)){

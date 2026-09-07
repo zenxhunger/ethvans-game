@@ -8,7 +8,7 @@ function setup(phantom=true){
  r.players.forEach(p=>{p.specialRole=null;p.x=650;p.y=400});killer.specialRole=phantom?'phantom':null;killer.x=460;killer.y=350;killer.cooldown=0;crew[0].x=480;crew[0].y=350;crew[1].specialRole='noisemaker';
  return {r,killer,crew,now:105000};
 }
-function kill(g){for(let i=0;i<4;i++){g.now+=200;g.r.players.forEach(p=>p.seen=g.now);apply(g.r,g.killer.token,{type:'sync',seq:g.killer.seq+1,input:{action:true}},g.now);}}
+function kill(g){for(let i=0;i<1;i++){g.now+=200;g.r.players.forEach(p=>p.seen=g.now);apply(g.r,g.killer.token,{type:'sync',seq:g.killer.seq+1,input:{action:true}},g.now);}}
 test('exactly half of coin outcomes grant each appropriate special role',()=>{
  for(const imp of [true,false]){const roles=Array.from({length:256},(_,i)=>specialRoleFor(imp,i));assert.equal(roles.filter(Boolean).length,128);assert.ok(roles.every(role=>role===null||role===(imp?'phantom':'noisemaker')));}
 });

@@ -79,3 +79,10 @@ test('voting deadline fills missing votes with skip and preserves the result dis
  r.players.forEach(p=>p.seen=deadline);apply(r,r.players[0].token,{type:'sync',seq:r.players[0].seq+1},deadline);
  assert.equal(r.phase,'results');assert.equal(r.meeting.result.totals.skip,3);assert.equal(r.meeting.result.totals[r.players[1].id],1);assert.equal(r.phaseRemaining,3000);assert.ok(r.players.every(p=>p.alive));
 });
+test('a single attack command kills immediately, respects cooldown, and cannot be used by crew',()=>{
+ const r=setup(4);launch(r);const killer=r.players.find(p=>p.impostor),targets=r.players.filter(p=>!p.impostor);
+ Object.assign(killer,{x:430,y:350,cooldown:0});Object.assign(targets[0],{x:440,y:350});Object.assign(targets[1],{x:450,y:350});
+ send(r,r.players.indexOf(killer),'attack',{},0);assert.equal(targets[0].alive,false);assert.equal(r.bodies.length,1);
+ r.bodies=[];send(r,r.players.indexOf(killer),'attack',{},0);assert.equal(targets[1].alive,true);
+ send(r,r.players.indexOf(targets[1]),'attack',{},0);assert.equal(killer.alive,true);
+});
