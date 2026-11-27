@@ -1,8 +1,8 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=5';
-import { sfx } from './audio.js?v=5';
-import { CutscenePlayer } from './cutscenes.js?v=5';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=5';
-import { OnlineManager, normalizeRoomCode, MAX_ONLINE_PLAYERS } from './net.js?v=5';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=6';
+import { sfx } from './audio.js?v=6';
+import { CutscenePlayer } from './cutscenes.js?v=6';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=6';
+import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=6';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -397,10 +397,9 @@ btnLeaveRoom.addEventListener('click', () => {
 
 btnCopyRoomLink.addEventListener('click', async () => {
   sfx.click();
-  const url = new URL(window.location.href);
-  url.searchParams.set('room', net.roomCode);
+  const inviteUrl = buildInviteUrl(net.roomCode);
   try {
-    await navigator.clipboard.writeText(url.toString());
+    await navigator.clipboard.writeText(inviteUrl);
     btnCopyRoomLink.textContent = 'Copied Link!';
     setTimeout(() => { btnCopyRoomLink.textContent = 'Copy Invite Link'; }, 1800);
   } catch {
@@ -1119,9 +1118,11 @@ touchShield.addEventListener('pointerup', releaseShield);
 touchShield.addEventListener('pointerleave', releaseShield);
 touchShield.addEventListener('pointercancel', releaseShield);
 
-// Main animation loop
+// Main animation loop — always schedules next frame first so transitions can NEVER freeze the game!
 let lastTs = performance.now();
 function loop(ts) {
+  requestAnimationFrame(loop);
+
   const dt = Math.min(0.05, (ts - lastTs) / 1000);
   lastTs = ts;
   const viewW = window.innerWidth;
@@ -1130,18 +1131,14 @@ function loop(ts) {
   if (mode === 'title' || mode === 'end') {
     bgTime += reducedMotion ? dt * 0.2 : dt;
     drawFoodlandBackdrop(ctx, viewW, viewH, bgTime);
-  } else if (mode === 'cutscene' && cutscene) {
+    return;
+  }
+
+  if (mode === 'cutscene' && cutscene) {
     if (!helpDialog.open && !closetDialog.open && !onlineDialog.open && !net.isGuest) {
       cutscene.update(dt);
     } else if (net.isGuest) {
-      // Animate cutscene characters smoothly on guest while Host drives panel transitions
       cutscene.panelTime += dt;
-    }
-    if (mode === 'cutscene' && cutscene) {
-      cutscene.render(ctx, viewW, viewH);
-    } else if (mode === 'playing' && game) {
-      game.render(ctx, viewW, viewH);
-      updateHUD();
     }
   } else if (mode === 'playing' && game) {
     if (net.isGuest) {
@@ -1155,7 +1152,7 @@ function loop(ts) {
       if (!helpDialog.open && !closetDialog.open && !onlineDialog.open) {
         game.update(dt, playerInputs, viewW, viewH);
       }
-      if (net.isHost) {
+      if (mode === 'playing' && game && net.isHost) {
         netStateAccum += dt;
         if (netStateAccum >= 1 / 24) {
           netStateAccum = 0;
@@ -1163,11 +1160,18 @@ function loop(ts) {
         }
       }
     }
+  }
+
+  // Render based on CURRENT mode (handles mid-frame Day 1 -> Day 2 -> Day 3 -> Epilogue -> End transitions safely!)
+  if (mode === 'title' || mode === 'end') {
+    bgTime += reducedMotion ? dt * 0.2 : dt;
+    drawFoodlandBackdrop(ctx, viewW, viewH, bgTime);
+  } else if (mode === 'cutscene' && cutscene) {
+    cutscene.render(ctx, viewW, viewH);
+  } else if (mode === 'playing' && game) {
     game.render(ctx, viewW, viewH);
     updateHUD();
   }
-
-  requestAnimationFrame(loop);
 }
 
 renderCloset();

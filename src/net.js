@@ -3,6 +3,7 @@
 
 const PEER_PREFIX = 'foodland-jfhs-';
 export const MAX_ONLINE_PLAYERS = 4;
+export const PUBLIC_GAME_URL = 'https://zenxhunger.github.io/junk-food-vs-healthy-stuff/';
 
 const PEERJS_URLS = [
   'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js',
@@ -13,6 +14,7 @@ const ICE_CONFIG = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
     { urls: 'stun:stun.cloudflare.com:3478' },
   ],
 };
@@ -70,6 +72,16 @@ export function normalizeRoomCode(raw) {
   return cleaned;
 }
 
+export function buildInviteUrl(roomCode) {
+  const isLocal = window.location.hostname === '127.0.0.1'
+    || window.location.hostname === 'localhost'
+    || window.location.protocol === 'file:';
+  const base = isLocal ? PUBLIC_GAME_URL : `${window.location.origin}${window.location.pathname}`;
+  const url = new URL(base);
+  url.searchParams.set('room', roomCode);
+  return url.toString();
+}
+
 export class OnlineManager {
   constructor({ onStatus, onMessage, onGuestLeave, onDisconnect }) {
     this.onStatus = onStatus || (() => {});
@@ -86,6 +98,19 @@ export class OnlineManager {
     this.knownPlayerCount = 1;
     this.status = 'offline'; // 'offline' | 'connecting' | 'waiting' | 'connected' | 'error'
     this.statusText = 'Not connected to an online room.';
+    this._connectTimer = null;
+    this._helloTimer = null;
+  }
+
+  _clearTimers() {
+    if (this._connectTimer) {
+      clearTimeout(this._connectTimer);
+      this._connectTimer = null;
+    }
+    if (this._helloTimer) {
+      clearInterval(this._helloTimer);
+      this._helloTimer = null;
+    }
   }
 
   get activeSlots() {
@@ -141,11 +166,22 @@ export class OnlineManager {
   _refreshHostStatus() {
     const count = this.activeSlots.length;
     if (count <= 1) {
-      this._emitStatus('waiting', `Room ${this.roomCode} is open (1 / ${MAX_ONLINE_PLAYERS})! Share the code or link for up to 4 players.`);
+      this._emitStatus('waiting', `Room ${this.roomCode} is open (1 / ${MAX_ONLINE_PLAYERS})! Share the code or invite link.`);
     } else {
       const slotsLabel = this.activeSlots.map((s) => `P${s}`).join(', ');
       this._emitStatus('connected', `Room ${this.roomCode}: ${count} / ${MAX_ONLINE_PLAYERS} players (${slotsLabel})! Ready to start.`);
     }
+  }
+
+  _sendWelcome(slot, conn) {
+    try {
+      conn.send({
+        type: 'welcome',
+        slot,
+        playerCount: this.playerCount,
+        activeSlots: this.activeSlots,
+      });
+    } catch {}
   }
 
   async hostRoom(customCode = '') {
@@ -156,17 +192,24 @@ export class OnlineManager {
     this.roomCode = code;
     this._emitStatus('connecting', `Creating room ${code}...`);
 
+    this._connectTimer = setTimeout(() => {
+      if (this.status === 'connecting') {
+        this.disconnect(true);
+        this._emitStatus('error', 'Timed out reaching PeerJS server. Check internet connection and try again.');
+      }
+    }, 12000);
+
     try {
       const PeerCtor = await loadPeerJS();
       const peerId = `${PEER_PREFIX}${code.toLowerCase()}`;
       this.peer = new PeerCtor(peerId, { config: ICE_CONFIG });
 
       this.peer.on('open', () => {
+        this._clearTimers();
         this._refreshHostStatus();
       });
 
       this.peer.on('connection', (conn) => {
-        // Assign lowest open slot from 2..MAX_ONLINE_PLAYERS
         let assignedSlot = null;
         for (let s = 2; s <= MAX_ONLINE_PLAYERS; s++) {
           const existing = this.guests.get(s);
@@ -176,10 +219,12 @@ export class OnlineManager {
           }
         }
         if (!assignedSlot) {
-          conn.on('open', () => {
+          const rejectFull = () => {
             try { conn.send({ type: 'full', maxPlayers: MAX_ONLINE_PLAYERS }); } catch {}
             setTimeout(() => { try { conn.close(); } catch {} }, 150);
-          });
+          };
+          if (conn.open) rejectFull();
+          else conn.on('open', rejectFull);
           return;
         }
         this.guests.set(assignedSlot, conn);
@@ -187,6 +232,7 @@ export class OnlineManager {
       });
 
       this.peer.on('error', (err) => {
+        this._clearTimers();
         if (err.type === 'unavailable-id') {
           this.hostRoom(generateRoomCode());
           return;
@@ -196,38 +242,37 @@ export class OnlineManager {
 
       this.peer.on('disconnected', () => {
         if (this.status === 'waiting') {
-          this._emitStatus('error', 'Lost signaling server connection. Try creating a new room.');
+          this._emitStatus('error', 'Lost signaling server connection. Click Create Online Room to reopen.');
         }
       });
     } catch (err) {
+      this._clearTimers();
       this._emitStatus('error', err.message || 'Failed to start online room.');
     }
   }
 
   _wireHostGuest(slot, conn) {
-    conn.on('open', () => {
-      // Tell guest their slot & current player count
-      try {
-        conn.send({
-          type: 'welcome',
-          slot,
-          playerCount: this.playerCount,
-          activeSlots: this.activeSlots,
-        });
-      } catch {}
+    const onOpen = () => {
+      this._sendWelcome(slot, conn);
       this._refreshHostStatus();
-      // Notify all guests of updated player count
       this.broadcast({
         type: 'roomRoster',
         playerCount: this.playerCount,
         activeSlots: this.activeSlots,
       });
-    });
+    };
+
+    if (conn.open) onOpen();
+    else conn.on('open', onOpen);
 
     conn.on('data', (msg) => {
-      if (msg && typeof msg === 'object') {
-        this.onMessage(msg, slot);
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'hello') {
+        this._sendWelcome(slot, conn);
+        this._refreshHostStatus();
+        return;
       }
+      this.onMessage(msg, slot);
     });
 
     const handleLeave = () => {
@@ -264,41 +309,85 @@ export class OnlineManager {
     this.knownPlayerCount = 2;
     this._emitStatus('connecting', `Joining room ${code}...`);
 
+    this._connectTimer = setTimeout(() => {
+      if (this.status === 'connecting') {
+        this.disconnect(true);
+        this._emitStatus(
+          'error',
+          `Could not connect to ${code}. Make sure the Host's room is open (and if using a phone, try Wi-Fi instead of cellular).`
+        );
+      }
+    }, 12000);
+
     try {
       const PeerCtor = await loadPeerJS();
       this.peer = new PeerCtor(undefined, { config: ICE_CONFIG });
 
       this.peer.on('open', () => {
         const targetId = `${PEER_PREFIX}${code.toLowerCase()}`;
-        const conn = this.peer.connect(targetId, { reliable: true });
+        // Use JSON serialization (avoids PeerJS binarypack stalls on Safari / iOS!)
+        const conn = this.peer.connect(targetId, { reliable: true, serialization: 'json' });
         this.hostConn = conn;
         this._wireGuestHost(conn);
       });
 
       this.peer.on('error', (err) => {
+        this._clearTimers();
         const msg = err.type === 'peer-unavailable'
           ? `Room ${code} was not found. Double-check the code with the Host!`
           : `Could not connect: ${err.message || err.type}`;
         this._emitStatus('error', msg);
       });
     } catch (err) {
+      this._clearTimers();
       this._emitStatus('error', err.message || 'Failed to join online room.');
     }
   }
 
   _wireGuestHost(conn) {
-    conn.on('open', () => {
-      this._emitStatus('connecting', `Connected to ${this.roomCode} — assigning player slot...`);
-    });
+    const sendHello = () => {
+      try { conn.send({ type: 'hello' }); } catch {}
+    };
+
+    const onOpen = () => {
+      this._emitStatus('connecting', `Connected to ${this.roomCode} — joining squad...`);
+      sendHello();
+      // Retry hello every 1.2s until Host's welcome arrives (eliminates handshake races!)
+      if (this._helloTimer) clearInterval(this._helloTimer);
+      this._helloTimer = setInterval(() => {
+        if (this.status === 'connected' || !conn.open) {
+          clearInterval(this._helloTimer);
+          this._helloTimer = null;
+          return;
+        }
+        sendHello();
+      }, 1200);
+    };
+
+    if (conn.open) onOpen();
+    else conn.on('open', onOpen);
+
+    // Watch ICE failure on WebRTC PeerConnection directly
+    if (conn.peerConnection) {
+      conn.peerConnection.addEventListener('iceconnectionstatechange', () => {
+        const st = conn.peerConnection?.iceConnectionState;
+        if (st === 'failed') {
+          this._clearTimers();
+          this._emitStatus('error', 'Direct connection blocked by network firewall/NAT. Try putting both devices on the same Wi-Fi!');
+        }
+      });
+    }
 
     conn.on('data', (msg) => {
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'full') {
+        this._clearTimers();
         this.disconnect(true);
         this._emitStatus('error', `Room is full (${msg.maxPlayers || MAX_ONLINE_PLAYERS} / ${MAX_ONLINE_PLAYERS} players)!`);
         return;
       }
       if (msg.type === 'welcome') {
+        this._clearTimers();
         this.mySlot = msg.slot || 2;
         this.knownPlayerCount = msg.playerCount || 2;
         this._emitStatus(
@@ -320,6 +409,7 @@ export class OnlineManager {
     });
 
     conn.on('close', () => {
+      this._clearTimers();
       const wasConnected = this.status === 'connected';
       this.hostConn = null;
       this.disconnect(true);
@@ -328,6 +418,7 @@ export class OnlineManager {
     });
 
     conn.on('error', (err) => {
+      this._clearTimers();
       this._emitStatus('error', `Connection issue: ${err.message || 'dropped'}`);
     });
   }
@@ -349,6 +440,7 @@ export class OnlineManager {
   }
 
   disconnect(silent = false) {
+    this._clearTimers();
     const wasOnline = this.isOnline;
     for (const conn of this.guests.values()) {
       try { conn.close(); } catch {}
