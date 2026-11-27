@@ -87,14 +87,28 @@ body {
   gap: 0.35rem;
 }
 
+.hud-hearts-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
 .hud-hearts {
-  background: #fff3f3;
-  letter-spacing: 0.04em;
-  font-size: clamp(0.88rem, 0.74rem + 0.5vw, 1.08rem);
+  background: #dcfce7;
+  letter-spacing: 0.03em;
+  font-size: clamp(0.84rem, 0.7rem + 0.45vw, 1.02rem);
 }
 
 .hud-hearts--p2 {
   background: #e0f2fe;
+}
+
+.hud-hearts--p3 {
+  background: #f3e8ff;
+}
+
+.hud-hearts--p4 {
+  background: #ffedd5;
 }
 
 .hud-objective {

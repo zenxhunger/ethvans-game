@@ -37,7 +37,27 @@ function formatHeroNames(cast) {
   const names = (cast?.heroes || []).map((h) => h.name);
   if (names.length === 0) return cast?.side === 'junk' ? 'Captain Pizza' : 'Agent Carrot';
   if (names.length === 1) return names[0];
-  return `${names[0]} & ${names[1]}`;
+  if (names.length === 2) return `${names[0]} & ${names[1]}`;
+  return `${names[0]} & the ${names.length}-Hero Squad`;
+}
+
+function drawCutsceneSquad(ctx, centerX, baseY, heroes, side, baseScale, opts = {}) {
+  const count = heroes.length;
+  if (count <= 1) {
+    drawCutsceneHero(ctx, centerX, baseY, heroes[0].id, side, baseScale, opts);
+    return;
+  }
+  const scale = count === 2 ? baseScale * 0.88 : count === 3 ? baseScale * 0.78 : baseScale * 0.7;
+  const spread = count === 2 ? 120 : count === 3 ? 165 : 210;
+  heroes.forEach((h, i) => {
+    const frac = count === 1 ? 0 : (i / (count - 1)) - 0.5;
+    const hx = centerX + frac * spread;
+    const hy = baseY + (i % 2 === 0 ? -6 : 12);
+    drawCutsceneHero(ctx, hx, hy, h.id, side, scale, {
+      ...opts,
+      walk: (opts.walk || 0) + i * 0.6,
+    });
+  });
 }
 
 function drawCaptionBox(ctx, text, x = 24, y = 20) {
@@ -392,27 +412,12 @@ const HEALTHY_PANELS = [
         expression: 'shout',
       });
 
-      if (heroes.length === 1) {
-        drawCutsceneHero(ctx, w * 0.69, h * 0.77, heroes[0].id, 'healthy', 1.65, {
-          facing: -1,
-          walk: Math.sin(t * 2) * 0.2,
-          time: t,
-          shielding: true,
-        });
-      } else {
-        drawCutsceneHero(ctx, w * 0.63, h * 0.76, heroes[0].id, 'healthy', 1.48, {
-          facing: -1,
-          walk: Math.sin(t * 2) * 0.2,
-          time: t,
-          shielding: true,
-        });
-        drawCutsceneHero(ctx, w * 0.79, h * 0.79, heroes[1].id, 'healthy', 1.48, {
-          facing: -1,
-          walk: Math.cos(t * 2) * 0.2,
-          time: t,
-          shielding: true,
-        });
-      }
+      drawCutsceneSquad(ctx, w * 0.71, h * 0.77, heroes, 'healthy', 1.65, {
+        facing: -1,
+        walk: Math.sin(t * 2) * 0.2,
+        time: t,
+        shielding: true,
+      });
 
       drawSpeechBubble(
         ctx,
@@ -444,27 +449,12 @@ const HEALTHY_PANELS = [
     draw(ctx, w, h, t, cast) {
       drawJunkScenery(ctx, w, h, t);
       const heroes = cast?.heroes?.length ? cast.heroes : [{ id: 'carrot', name: 'Agent Carrot' }];
-      if (heroes.length === 1) {
-        drawCutsceneHero(ctx, w * 0.5, h * 0.76 - Math.abs(Math.sin(t * 5)) * 8, heroes[0].id, 'healthy', 1.9, {
-          facing: 1,
-          walk: t * 1.2,
-          time: t,
-          shielding: true,
-        });
-      } else {
-        drawCutsceneHero(ctx, w * 0.41, h * 0.76 - Math.abs(Math.sin(t * 5)) * 8, heroes[0].id, 'healthy', 1.72, {
-          facing: 1,
-          walk: t * 1.2,
-          time: t,
-          shielding: true,
-        });
-        drawCutsceneHero(ctx, w * 0.59, h * 0.77 - Math.abs(Math.cos(t * 5)) * 8, heroes[1].id, 'healthy', 1.72, {
-          facing: 1,
-          walk: t * 1.2,
-          time: t,
-          shielding: true,
-        });
-      }
+      drawCutsceneSquad(ctx, w * 0.5, h * 0.76 - Math.abs(Math.sin(t * 5)) * 7, heroes, 'healthy', 1.9, {
+        facing: 1,
+        walk: t * 1.2,
+        time: t,
+        shielding: true,
+      });
       drawSpeechBubble(
         ctx,
         w * 0.20,
@@ -608,27 +598,12 @@ const JUNK_PANELS = [
         facing: 1,
       });
 
-      if (heroes.length === 1) {
-        drawCutsceneHero(ctx, w * 0.71, h * 0.76 - Math.abs(Math.sin(t * 4.5)) * 6, heroes[0].id, 'junk', 1.72, {
-          facing: -1,
-          walk: t * 0.9,
-          time: t,
-          shielding: true,
-        });
-      } else {
-        drawCutsceneHero(ctx, w * 0.63, h * 0.75 - Math.abs(Math.sin(t * 4.5)) * 6, heroes[0].id, 'junk', 1.5, {
-          facing: -1,
-          walk: t * 0.9,
-          time: t,
-          shielding: true,
-        });
-        drawCutsceneHero(ctx, w * 0.80, h * 0.78 - Math.abs(Math.cos(t * 4.5)) * 6, heroes[1].id, 'junk', 1.5, {
-          facing: -1,
-          walk: t * 0.9,
-          time: t,
-          shielding: true,
-        });
-      }
+      drawCutsceneSquad(ctx, w * 0.72, h * 0.76 - Math.abs(Math.sin(t * 4.5)) * 6, heroes, 'junk', 1.72, {
+        facing: -1,
+        walk: t * 0.9,
+        time: t,
+        shielding: true,
+      });
 
       drawSpeechBubble(
         ctx,

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Junk Food VS Healthy Stuff — Foodland</title>
-  <link rel="stylesheet" href="styles.css?v=2" />
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body>
   <main id="app" class="app-shell">
@@ -14,8 +14,7 @@
     <!-- Top utility bar -->
     <header class="top-bar" aria-label="Game controls">
       <div class="hud-left" id="hudStatus" hidden>
-        <div class="hud-pill hud-hearts" id="hudHearts" aria-label="Player 1 health"></div>
-        <div class="hud-pill hud-hearts hud-hearts--p2" id="hudHeartsP2" hidden aria-label="Player 2 health"></div>
+        <div class="hud-hearts-wrap" id="hudHeartsWrap" aria-label="Player health"></div>
         <div class="hud-pill hud-objective" id="hudObjective"></div>
         <div class="hud-pill hud-score" id="hudScore">Score: 0</div>
       </div>
@@ -36,12 +35,12 @@
           <span class="title-healthy">HEALTHY STUFF</span>
         </h1>
 
-        <!-- Mode + Difficulty Selectors + Closet Button -->
+        <!-- Mode + Difficulty Selectors + Closet & Online Buttons -->
         <div class="selector-row">
           <div class="mode-switcher" role="group" aria-label="Player mode">
             <button type="button" class="mode-pill is-selected" data-mode="1p">1 Player</button>
-            <button type="button" class="mode-pill" data-mode="coop">2P Co-Op</button>
-            <button type="button" class="mode-pill" data-mode="vs">2P VS Battle</button>
+            <button type="button" class="mode-pill" data-mode="coop">Co-Op (2–4P)</button>
+            <button type="button" class="mode-pill" data-mode="vs">VS (2–4P)</button>
           </div>
 
           <div class="difficulty-switcher" id="difficultySwitcher" role="group" aria-label="Difficulty level">
@@ -75,22 +74,22 @@
           </button>
         </div>
 
-        <!-- 2P VS Launch Card (shown when 2P VS Battle is selected) -->
+        <!-- VS Launch Card (shown when VS Battle is selected) -->
         <div class="vs-panel" id="vsPanel" hidden>
           <div class="vs-matchup">
             <div class="vs-fighter vs-fighter--p1">
-              <span class="vs-label">PLAYER 1 • HEALTHY</span>
+              <span class="vs-label" id="vsTeam1Label">TEAM HEALTHY (P1)</span>
               <strong id="vsP1Name">Agent Carrot</strong>
-              <small>WASD • Q/E Aim • F Slash • G Shoot • H Shield</small>
+              <small id="vsTeam1Controls">WASD • Q/E Aim • F Slash • G Shoot • H Shield</small>
             </div>
             <div class="vs-bolt">VS</div>
             <div class="vs-fighter vs-fighter--p2">
-              <span class="vs-label">PLAYER 2 • JUNK</span>
+              <span class="vs-label" id="vsTeam2Label">TEAM JUNK (P2)</span>
               <strong id="vsP2Name">Captain Pizza</strong>
-              <small>Arrows • U/O Aim • J Slash • K Shoot • L Shield</small>
+              <small id="vsTeam2Controls">Arrows • U/O Aim • J Slash • K Shoot • L Shield</small>
             </div>
           </div>
-          <button type="button" id="btnStartVS" class="comic-btn comic-btn--primary vs-start-btn">Start 2-Player Foodland Showdown! ▸</button>
+          <button type="button" id="btnStartVS" class="comic-btn comic-btn--primary vs-start-btn">Start Foodland VS Showdown! ▸</button>
         </div>
       </div>
     </section>
@@ -166,8 +165,10 @@
     <div class="closet-header">
       <h1 id="closetDialogTitle" class="dialog-title">Foodland Closet</h1>
       <div class="closet-player-tabs" role="group" aria-label="Select player to customize">
-        <button type="button" class="mode-pill is-selected" data-closet-player="1">Player 1</button>
-        <button type="button" class="mode-pill" data-closet-player="2">Player 2</button>
+        <button type="button" class="mode-pill is-selected" data-closet-player="1">P1</button>
+        <button type="button" class="mode-pill" data-closet-player="2">P2</button>
+        <button type="button" class="mode-pill" data-closet-player="3">P3</button>
+        <button type="button" class="mode-pill" data-closet-player="4">P4</button>
       </div>
     </div>
     <p class="closet-subtitle" id="closetSubtitle">Pick your favorite hero for each side — every character has a special power!</p>
@@ -189,11 +190,11 @@
     </form>
   </dialog>
 
-  <!-- Native modal dialog for Online Room-Code Multiplayer -->
+  <!-- Native modal dialog for Online Room-Code Multiplayer (Up to 4 Players!) -->
   <dialog id="onlineDialog" class="comic-dialog" closedby="any" aria-labelledby="onlineDialogTitle">
-    <h1 id="onlineDialogTitle" class="dialog-title">Online Multiplayer Room</h1>
+    <h1 id="onlineDialogTitle" class="dialog-title">Online Room (Up to 4 Players!)</h1>
     <div class="dialog-body">
-      <p class="online-intro">Play <strong>2P Co-Op</strong> or <strong>2P VS Battle</strong> with a friend on another computer, tablet, or phone!</p>
+      <p class="online-intro">Play <strong>Co-Op (2–4P)</strong> or <strong>Team VS (2v2 / 2–4P)</strong> with friends on separate computers, tablets, or phones!</p>
 
       <div class="online-status-box" id="onlineStatusBox">
         <span class="online-dot" id="onlineDot"></span>
@@ -213,7 +214,7 @@
 
         <div class="online-join-row">
           <input type="text" id="joinCodeInput" class="comic-input" placeholder="Enter code (e.g. FOOD-4821)" maxlength="12" aria-label="Room code" />
-          <button type="button" id="btnJoinRoom" class="comic-btn comic-btn--secondary">Join (P2)</button>
+          <button type="button" id="btnJoinRoom" class="comic-btn comic-btn--secondary">Join Room</button>
         </div>
 
         <button type="button" id="btnLeaveRoom" class="comic-btn comic-btn--muted" hidden>Disconnect Room</button>
@@ -224,6 +225,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="src/main.js?v=2"></script>
+  <script type="module" src="src/main.js?v=3"></script>
 </body>
 </html>

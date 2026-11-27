@@ -20,7 +20,7 @@ import { sfx } from './audio.js';
 
 const VS_W = 1180;
 const VS_H = 700;
-const VS_KO_GOAL = 3;
+const PLAYER_BADGE_COLORS = ['#22c55e', '#38bdf8', '#c084fc', '#fb923c'];
 
 // Single source of truth for playable Closet characters & their special perks!
 export const CHARACTER_ROSTER = {
@@ -185,17 +185,30 @@ function dist(a, b) {
 export class FoodlandGame {
   // playerMode: '1p' | 'coop' | 'vs'
   // difficulty: 'easy' | 'medium' | 'hard'
-  constructor(side, { playerMode = '1p', difficulty = 'medium', rosterChoices = null, onEnd, reducedMotion = false }) {
+  // playerCount: 1..4
+  constructor(side, { playerMode = '1p', playerCount = null, difficulty = 'medium', rosterChoices = null, onEnd, reducedMotion = false }) {
     this.side = side;
     this.playerMode = playerMode;
     this.diff = DIFFICULTIES[difficulty] || DIFFICULTIES.medium;
     this.onEnd = onEnd;
     this.reducedMotion = reducedMotion;
 
-    const p1Healthy = rosterChoices?.p1?.healthy || 'carrot';
-    const p1Junk = rosterChoices?.p1?.junk || 'pizza';
-    const p2Healthy = rosterChoices?.p2?.healthy || 'waterWarrior';
-    const p2Junk = rosterChoices?.p2?.junk || 'bigBurger';
+    const count = playerMode === '1p'
+      ? 1
+      : clamp(playerCount || 2, 2, 4);
+    this.playerCount = count;
+    this.vsKoGoal = count >= 3 ? 5 : 3;
+
+    const defaults = [
+      { healthy: 'carrot', junk: 'pizza' },
+      { healthy: 'waterWarrior', junk: 'bigBurger' },
+      { healthy: 'strongStrawberry', junk: 'marshmallowMuscle' },
+      { healthy: 'bananaBomb', junk: 'flippingFries' },
+    ];
+    const pickAvatar = (slotIdx, s) => {
+      const key = `p${slotIdx + 1}`;
+      return rosterChoices?.[key]?.[s] || defaults[slotIdx][s];
+    };
 
     this.worldW = playerMode === 'vs' ? VS_W : this.diff.worldW;
     this.worldH = playerMode === 'vs' ? VS_H : this.diff.worldH;
@@ -227,14 +240,25 @@ export class FoodlandGame {
     this.vsGuardRespawn = { p1: 0, p2: 0 };
 
     if (playerMode === 'vs') {
-      this.bannerText = `2P SHOWDOWN (${this.diff.label.toUpperCase()})! First to 3 KOs wins Foodland!`;
+      const vsTitle = count >= 3 ? `${count}P TEAM SHOWDOWN` : '2P SHOWDOWN';
+      this.bannerText = `${vsTitle} (${this.diff.label.toUpperCase()})! First team to ${this.vsKoGoal} KOs wins!`;
       this.bannerTimer = 3.6;
-      this.players = [
-        this._makePlayer(1, 140, VS_H / 2, 'healthy', p1Healthy, 'p1', 5),
-        this._makePlayer(2, VS_W - 140, VS_H / 2, 'junk', p2Junk, 'p2', 5),
+      const vsSpawns = [
+        { x: 140, y: count >= 3 ? 255 : VS_H / 2, side: 'healthy', team: 'p1', facing: 1, aim: 0 },
+        { x: VS_W - 140, y: count >= 4 ? 255 : VS_H / 2, side: 'junk', team: 'p2', facing: -1, aim: Math.PI },
+        { x: 140, y: 445, side: 'healthy', team: 'p1', facing: 1, aim: 0 },
+        { x: VS_W - 140, y: 445, side: 'junk', team: 'p2', facing: -1, aim: Math.PI },
       ];
-      this.players[1].facing = -1;
-      this.players[1].aimAngle = Math.PI;
+      this.players = [];
+      for (let i = 0; i < count; i++) {
+        const sp = vsSpawns[i];
+        const pl = this._makePlayer(i + 1, sp.x, sp.y, sp.side, pickAvatar(i, sp.side), sp.team, 5);
+        pl.spawnX = sp.x;
+        pl.spawnY = sp.y;
+        pl.facing = sp.facing;
+        pl.aimAngle = sp.aim;
+        this.players.push(pl);
+      }
       this._buildVSArena();
     } else {
       const isHealthy = side === 'healthy';
@@ -243,27 +267,20 @@ export class FoodlandGame {
         : `${this.diff.label.toUpperCase()}: Capture all ${this.diff.crates} Healthy Supply Crates!`;
       this.bannerTimer = 4.0;
 
-      const p1 = this._makePlayer(
-        1,
-        170,
-        this.worldH / 2 - (playerMode === 'coop' ? 44 : 0),
-        side,
-        isHealthy ? p1Healthy : p1Junk,
-        'heroes',
-        this.diff.playerMaxHp
-      );
-      this.players = [p1];
-      if (playerMode === 'coop') {
-        const p2 = this._makePlayer(
-          2,
+      this.players = [];
+      const spacing = count >= 4 ? 54 : 68;
+      for (let i = 0; i < count; i++) {
+        const offsetY = (i - (count - 1) / 2) * spacing;
+        const pl = this._makePlayer(
+          i + 1,
           170,
-          this.worldH / 2 + 44,
+          this.worldH / 2 + offsetY,
           side,
-          isHealthy ? p2Healthy : p2Junk,
+          pickAvatar(i, side),
           'heroes',
           this.diff.playerMaxHp
         );
-        this.players.push(p2);
+        this.players.push(pl);
       }
       this._buildCampaignLevel();
     }
@@ -371,8 +388,11 @@ export class FoodlandGame {
       this._spawnEnemy(gx, gy, kinds[i % kinds.length], 'enemies');
     }
 
-    // 2-Phase Kingdom Boss (NO MECH — fights on foot!)
-    const bossHp = this.playerMode === 'coop' ? this.diff.bossHpCoop : this.diff.bossHpSolo;
+    // 2-Phase Kingdom Boss (NO MECH — fights on foot! Scales cleanly for 1–4 players)
+    const extraPlayers = Math.max(0, this.playerCount - 2);
+    const bossHp = this.playerMode === 'coop'
+      ? this.diff.bossHpCoop + extraPlayers * 6
+      : this.diff.bossHpSolo;
     this.boss = {
       x: this.worldW - 210,
       y: this.worldH / 2,
@@ -484,7 +504,9 @@ export class FoodlandGame {
 
   get objectiveText() {
     if (this.playerMode === 'vs') {
-      return `P1 ${this.vsScores.p1} - ${this.vsScores.p2} P2 (First to ${VS_KO_GOAL} KOs)`;
+      const label1 = this.playerCount >= 3 ? 'Healthy' : 'P1';
+      const label2 = this.playerCount >= 3 ? 'Junk' : 'P2';
+      return `${label1} ${this.vsScores.p1} - ${this.vsScores.p2} ${label2} (First to ${this.vsKoGoal} KOs)`;
     }
     if (!this.bossUnlocked) {
       return this.side === 'healthy'
@@ -554,7 +576,7 @@ export class FoodlandGame {
 
     if (this.playerMode === 'vs') {
       for (const other of this.players) {
-        if (other !== p && !other.downed && other.respawnTimer <= 0) {
+        if (other !== p && other.team !== p.team && !other.downed && other.respawnTimer <= 0) {
           if (Math.hypot(other.x - sx, other.y - sy) < reach + other.r * 0.5) {
             this._hurtPlayer(other, 2, p.x, p.y);
           }
@@ -725,16 +747,17 @@ export class FoodlandGame {
 
     if (p.hp <= 0) {
       if (this.playerMode === 'vs') {
-        const scorerKey = p.id === 1 ? 'p2' : 'p1';
+        const scorerKey = p.team === 'p1' ? 'p2' : 'p1';
         this.vsScores[scorerKey] += 1;
         this.burstParticles(p.x, p.y, '#ffd84d', 24);
         this.addPopup(p.x, p.y - 30, 'KO!', '#ffd84d');
         sfx.crateBreak();
-        if (this.vsScores[scorerKey] >= VS_KO_GOAL) {
+        if (this.vsScores[scorerKey] >= this.vsKoGoal) {
           this._finish({ won: true, vsWinner: scorerKey === 'p1' ? 1 : 2 });
         } else {
           p.respawnTimer = 2.2;
-          this.bannerText = `${scorerKey === 'p1' ? 'P1 Agent Carrot' : 'P2 Captain Pizza'} scores a KO! (${this.vsScores.p1} - ${this.vsScores.p2})`;
+          const teamName = scorerKey === 'p1' ? 'Team Healthy' : 'Team Junk';
+          this.bannerText = `${teamName} scores a KO! (${this.vsScores.p1} - ${this.vsScores.p2})`;
           this.bannerTimer = 2.4;
         }
       } else if (this.playerMode === 'coop') {
@@ -826,7 +849,7 @@ export class FoodlandGame {
     }
 
     this.players.forEach((p, idx) => {
-      const inp = inputs[idx];
+      const inp = inputs[idx] || {};
       p.invuln = Math.max(0, p.invuln - dt);
       p.slashCooldown = Math.max(0, p.slashCooldown - dt);
       p.slashTimer = Math.max(0, p.slashTimer - dt);
@@ -842,8 +865,8 @@ export class FoodlandGame {
           p.invuln = 1.6;
           p.shieldEnergy = 100;
           p.shieldBroken = 0;
-          p.x = p.id === 1 ? 140 : VS_W - 140;
-          p.y = VS_H / 2;
+          p.x = p.spawnX ?? (p.team === 'p1' ? 140 : VS_W - 140);
+          p.y = p.spawnY ?? VS_H / 2;
           this.burstParticles(p.x, p.y, '#7dd3fc', 14);
         }
         return;
@@ -917,38 +940,43 @@ export class FoodlandGame {
       if (inp.shoot) this.triggerShoot(idx);
     });
 
-    // Co-Op soft tether & teammate revive
-    if (this.playerMode === 'coop' && this.players.length === 2) {
-      const [p1, p2] = this.players;
-      const d = dist(p1, p2);
-      const maxSpread = 780;
-      if (d > maxSpread && !p1.downed && !p2.downed) {
-        const pull = (d - maxSpread) * 0.5;
-        const nx = (p2.x - p1.x) / d;
-        const ny = (p2.y - p1.y) / d;
-        p1.x += nx * pull;
-        p1.y += ny * pull;
-        p2.x -= nx * pull;
-        p2.y -= ny * pull;
+    // Co-Op soft squad tether & teammate revive (supports 2–4 players!)
+    if (this.playerMode === 'coop' && this.players.length >= 2) {
+      const living = this.players.filter((p) => !p.downed);
+      if (living.length >= 2) {
+        let cx = 0;
+        let cy = 0;
+        for (const p of living) { cx += p.x; cy += p.y; }
+        cx /= living.length;
+        cy /= living.length;
+        const maxRadius = 480;
+        for (const p of living) {
+          const d = Math.hypot(p.x - cx, p.y - cy);
+          if (d > maxRadius) {
+            const pull = d - maxRadius;
+            p.x -= ((p.x - cx) / d) * pull;
+            p.y -= ((p.y - cy) / d) * pull;
+          }
+        }
       }
 
-      for (const [downP, helper] of [[p1, p2], [p2, p1]]) {
-        if (downP.downed && !helper.downed) {
-          if (dist(downP, helper) < 76) {
-            downP.reviveProgress += dt / 2.0;
-            if (downP.reviveProgress >= 1) {
-              downP.downed = false;
-              downP.hp = 3;
-              downP.invuln = 1.6;
-              downP.shieldEnergy = 100;
-              downP.reviveProgress = 0;
-              sfx.revive();
-              this.addPopup(downP.x, downP.y - 30, 'REVIVED!', '#86efac');
-              this.burstParticles(downP.x, downP.y, '#86efac', 18);
-            }
-          } else {
-            downP.reviveProgress = Math.max(0, downP.reviveProgress - dt * 0.4);
+      for (const downP of this.players) {
+        if (!downP.downed) continue;
+        const hasHelper = living.some((h) => dist(downP, h) < 82);
+        if (hasHelper) {
+          downP.reviveProgress += dt / 2.0;
+          if (downP.reviveProgress >= 1) {
+            downP.downed = false;
+            downP.hp = 3;
+            downP.invuln = 1.6;
+            downP.shieldEnergy = 100;
+            downP.reviveProgress = 0;
+            sfx.revive();
+            this.addPopup(downP.x, downP.y - 30, 'REVIVED!', '#86efac');
+            this.burstParticles(downP.x, downP.y, '#86efac', 18);
           }
+        } else {
+          downP.reviveProgress = Math.max(0, downP.reviveProgress - dt * 0.4);
         }
       }
     }
@@ -1522,10 +1550,17 @@ export class FoodlandGame {
     avgY /= focusList.length;
 
     let targetZoom = 1;
-    if (this.playerMode === 'coop' && this.players.length === 2) {
-      const spreadX = Math.abs(this.players[0].x - this.players[1].x) + 320;
-      const spreadY = Math.abs(this.players[0].y - this.players[1].y) + 260;
-      targetZoom = clamp(Math.min(viewW / spreadX, viewH / spreadY, 1), 0.72, 1);
+    if (this.playerMode === 'coop' && this.players.length >= 2) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const p of focusList) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const spreadX = (maxX - minX) + 340;
+      const spreadY = (maxY - minY) + 270;
+      targetZoom = clamp(Math.min(viewW / spreadX, viewH / spreadY, 1), 0.65, 1);
     }
     this.camera.zoom += (targetZoom - this.camera.zoom) * Math.min(1, dt * 6);
 
@@ -1735,7 +1770,7 @@ export class FoodlandGame {
 
       // Visible directional aim sight reticle!
       if (!p.downed) {
-        const sightColor = p.id === 1 ? '#86efac' : '#7dd3fc';
+        const sightColor = PLAYER_BADGE_COLORS[(p.id - 1) % PLAYER_BADGE_COLORS.length];
         drawAimSight(ctx, p.x, p.y, p.aimAngle, sightColor);
       }
 
@@ -1763,7 +1798,7 @@ export class FoodlandGame {
 
       if (this.players.length > 1) {
         ctx.save();
-        ctx.fillStyle = p.id === 1 ? '#22c55e' : '#38bdf8';
+        ctx.fillStyle = PLAYER_BADGE_COLORS[(p.id - 1) % PLAYER_BADGE_COLORS.length];
         ctx.strokeStyle = INK;
         ctx.lineWidth = 2.4;
         drawRoundedRect(ctx, p.x - 16, p.y - 60, 32, 18, 6);

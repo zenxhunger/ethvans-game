@@ -1,8 +1,8 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=2';
-import { sfx } from './audio.js?v=2';
-import { CutscenePlayer } from './cutscenes.js?v=2';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=2';
-import { OnlineManager, normalizeRoomCode } from './net.js?v=2';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=3';
+import { sfx } from './audio.js?v=3';
+import { CutscenePlayer } from './cutscenes.js?v=3';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=3';
+import { OnlineManager, normalizeRoomCode, MAX_ONLINE_PLAYERS } from './net.js?v=3';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -14,6 +14,10 @@ const diffPills = document.querySelectorAll('.diff-pill');
 const modeTagline = document.getElementById('modeTagline');
 const sideGrid = document.getElementById('sideGrid');
 const vsPanel = document.getElementById('vsPanel');
+const vsTeam1Label = document.getElementById('vsTeam1Label');
+const vsTeam2Label = document.getElementById('vsTeam2Label');
+const vsTeam1Controls = document.getElementById('vsTeam1Controls');
+const vsTeam2Controls = document.getElementById('vsTeam2Controls');
 const vsP1Name = document.getElementById('vsP1Name');
 const vsP2Name = document.getElementById('vsP2Name');
 const healthyTag = document.getElementById('healthyTag');
@@ -47,8 +51,7 @@ const btnCutsceneNext = document.getElementById('btnCutsceneNext');
 const btnCutsceneSkip = document.getElementById('btnCutsceneSkip');
 
 const hudStatus = document.getElementById('hudStatus');
-const hudHearts = document.getElementById('hudHearts');
-const hudHeartsP2 = document.getElementById('hudHeartsP2');
+const hudHeartsWrap = document.getElementById('hudHeartsWrap');
 const hudObjective = document.getElementById('hudObjective');
 const hudScore = document.getElementById('hudScore');
 
@@ -103,20 +106,22 @@ for (const dlg of [helpDialog, closetDialog, onlineDialog]) {
   });
 }
 
-// Closet character selections (persisted in localStorage)
-const STORAGE_KEY = 'foodland_closet_v1';
+// Closet character selections for up to 4 players (persisted in localStorage)
+const STORAGE_KEY = 'foodland_closet_v2';
 const rosterChoices = {
   p1: { healthy: 'carrot', junk: 'pizza' },
   p2: { healthy: 'waterWarrior', junk: 'bigBurger' },
+  p3: { healthy: 'strongStrawberry', junk: 'marshmallowMuscle' },
+  p4: { healthy: 'bananaBomb', junk: 'flippingFries' },
 };
 let closetEditingPlayer = 1;
 
 try {
-  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-  if (saved?.p1?.healthy) rosterChoices.p1.healthy = saved.p1.healthy;
-  if (saved?.p1?.junk) rosterChoices.p1.junk = saved.p1.junk;
-  if (saved?.p2?.healthy) rosterChoices.p2.healthy = saved.p2.healthy;
-  if (saved?.p2?.junk) rosterChoices.p2.junk = saved.p2.junk;
+  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem('foodland_closet_v1') || 'null');
+  for (const k of ['p1', 'p2', 'p3', 'p4']) {
+    if (saved?.[k]?.healthy) rosterChoices[k].healthy = saved[k].healthy;
+    if (saved?.[k]?.junk) rosterChoices[k].junk = saved[k].junk;
+  }
 } catch {
   // Ignore storage access errors in restricted contexts
 }
@@ -131,7 +136,7 @@ function saveCloset() {
 
 function renderClosetGrid(container, side) {
   container.innerHTML = '';
-  const pKey = closetEditingPlayer === 1 ? 'p1' : 'p2';
+  const pKey = `p${closetEditingPlayer}`;
   const equippedId = rosterChoices[pKey][side];
 
   for (const ch of CHARACTER_ROSTER[side]) {
@@ -164,11 +169,11 @@ function renderClosetGrid(container, side) {
       sfx.click();
       rosterChoices[pKey][side] = ch.id;
       saveCloset();
-      if (net.isGuest && pKey === 'p2') {
-        net.send({ type: 'closet', healthy: rosterChoices.p2.healthy, junk: rosterChoices.p2.junk });
+      if (net.isGuest && closetEditingPlayer === net.mySlot) {
+        net.send({ type: 'closet', healthy: rosterChoices[pKey].healthy, junk: rosterChoices[pKey].junk });
       }
       if (net.isHost) {
-        net.send({ type: 'lobby', playerMode, difficulty, rosterChoices });
+        net.send({ type: 'lobby', playerMode, difficulty, playerCount: getActivePlayerCount(), rosterChoices });
       }
       renderCloset();
       syncSelectors();
@@ -181,9 +186,8 @@ function renderCloset() {
   closetPlayerTabs.forEach((tab) => {
     tab.classList.toggle('is-selected', Number(tab.dataset.closetPlayer) === closetEditingPlayer);
   });
-  closetSubtitle.textContent = closetEditingPlayer === 1
-    ? 'Customizing Player 1 — pick your Healthy Side & Junk Side heroes!'
-    : 'Customizing Player 2 (2P Co-Op & 2P VS) — pick your Healthy & Junk heroes!';
+  const roleHint = closetEditingPlayer % 2 === 1 ? 'Healthy in VS' : 'Junk in VS';
+  closetSubtitle.textContent = `Customizing Player ${closetEditingPlayer} (${roleHint}) — pick your Healthy & Junk heroes!`;
   renderClosetGrid(closetHealthyGrid, 'healthy');
   renderClosetGrid(closetJunkGrid, 'junk');
 }
@@ -200,7 +204,7 @@ closetPlayerTabs.forEach((tab) => {
 document.getElementById('btnHomeCloset').addEventListener('click', () => {
   sfx.unlock();
   sfx.click();
-  if (net.isGuest) closetEditingPlayer = 2;
+  if (net.isGuest) closetEditingPlayer = net.mySlot;
   renderCloset();
 });
 
@@ -229,6 +233,11 @@ function sendGuestInputNow() {
   });
 }
 
+function getActivePlayerCount() {
+  if (net.isOnline) return Math.max(2, Math.min(MAX_ONLINE_PLAYERS, net.playerCount));
+  return playerMode === '1p' ? 1 : 2;
+}
+
 function updateOnlineUI(info) {
   onlineDot.dataset.state = info.status;
   onlineStatusText.textContent = info.text;
@@ -240,25 +249,26 @@ function updateOnlineUI(info) {
   btnLeaveRoom.hidden = info.status === 'offline';
   btnOnlineRoom.classList.toggle('is-connected', info.isOnline);
   btnOnlineRoom.textContent = info.isOnline
-    ? `Online: ${info.roomCode}`
-    : (info.status === 'waiting' ? `Waiting: ${info.roomCode}` : 'Online Room');
+    ? `Online (${info.playerCount}/${info.maxPlayers}): ${info.roomCode}`
+    : (info.status === 'waiting' ? `Waiting (1/${info.maxPlayers}): ${info.roomCode}` : 'Online Room');
 
   if (info.isOnline) {
     onlineBanner.hidden = false;
     onlineBanner.textContent = info.role === 'host'
-      ? `Online Room ${info.roomCode} • You are Host (P1) — Player 2 connected!`
-      : `Online Room ${info.roomCode} • Connected as Player 2 — Waiting for Host to start!`;
+      ? `Online Room ${info.roomCode} (${info.playerCount}/${info.maxPlayers} players) • You are Host (P1)!`
+      : `Online Room ${info.roomCode} (${info.playerCount}/${info.maxPlayers} players) • Connected as P${info.mySlot}!`;
     if (info.role === 'host' && playerMode === '1p') {
       playerMode = 'coop';
     }
     if (info.role === 'guest') {
-      net.send({ type: 'closet', healthy: rosterChoices.p2.healthy, junk: rosterChoices.p2.junk });
+      const myKey = `p${info.mySlot}`;
+      net.send({ type: 'closet', healthy: rosterChoices[myKey].healthy, junk: rosterChoices[myKey].junk });
     } else if (info.role === 'host') {
-      net.send({ type: 'lobby', playerMode, difficulty, rosterChoices });
+      net.send({ type: 'lobby', playerMode, difficulty, playerCount: getActivePlayerCount(), rosterChoices });
     }
   } else if (info.status === 'waiting') {
     onlineBanner.hidden = false;
-    onlineBanner.textContent = `Room ${info.roomCode} open — Share code with Player 2 to join!`;
+    onlineBanner.textContent = `Room ${info.roomCode} open (1/${info.maxPlayers}) — Share code for up to 4 players!`;
   } else {
     onlineBanner.hidden = true;
   }
@@ -269,34 +279,42 @@ function updateOnlineUI(info) {
 
 const net = new OnlineManager({
   onStatus: updateOnlineUI,
+  onGuestLeave: (slot) => {
+    const inp = playerInputs[slot - 1];
+    if (inp) resetInput(inp);
+  },
   onDisconnect: () => {
     clearInputs();
     if (mode !== 'title') {
       showTitle(true);
     }
   },
-  onMessage: (msg) => {
+  onMessage: (msg, fromSlot) => {
     if (net.isHost) {
+      const slotIdx = Math.max(1, Math.min(MAX_ONLINE_PLAYERS - 1, (fromSlot || 2) - 1));
+      const pKey = `p${slotIdx + 1}`;
       if (msg.type === 'closet') {
-        if (msg.healthy) rosterChoices.p2.healthy = msg.healthy;
-        if (msg.junk) rosterChoices.p2.junk = msg.junk;
+        if (msg.healthy) rosterChoices[pKey].healthy = msg.healthy;
+        if (msg.junk) rosterChoices[pKey].junk = msg.junk;
         syncSelectors();
         renderCloset();
-        net.send({ type: 'lobby', playerMode, difficulty, rosterChoices });
+        net.send({ type: 'lobby', playerMode, difficulty, playerCount: getActivePlayerCount(), rosterChoices });
       } else if (msg.type === 'input') {
-        p2Input.up = Boolean(msg.up);
-        p2Input.down = Boolean(msg.down);
-        p2Input.left = Boolean(msg.left);
-        p2Input.right = Boolean(msg.right);
-        p2Input.upAt = msg.upAt || 0;
-        p2Input.downAt = msg.downAt || 0;
-        p2Input.leftAt = msg.leftAt || 0;
-        p2Input.rightAt = msg.rightAt || 0;
-        p2Input.aimLeft = Boolean(msg.aimLeft);
-        p2Input.aimRight = Boolean(msg.aimRight);
-        p2Input.slash = Boolean(msg.slash);
-        p2Input.shoot = Boolean(msg.shoot);
-        p2Input.shield = Boolean(msg.shield);
+        const target = playerInputs[slotIdx];
+        if (!target) return;
+        target.up = Boolean(msg.up);
+        target.down = Boolean(msg.down);
+        target.left = Boolean(msg.left);
+        target.right = Boolean(msg.right);
+        target.upAt = msg.upAt || 0;
+        target.downAt = msg.downAt || 0;
+        target.leftAt = msg.leftAt || 0;
+        target.rightAt = msg.rightAt || 0;
+        target.aimLeft = Boolean(msg.aimLeft);
+        target.aimRight = Boolean(msg.aimRight);
+        target.slash = Boolean(msg.slash);
+        target.shoot = Boolean(msg.shoot);
+        target.shield = Boolean(msg.shield);
       }
       return;
     }
@@ -305,8 +323,12 @@ const net = new OnlineManager({
       if (msg.type === 'lobby') {
         if (msg.playerMode) playerMode = msg.playerMode;
         if (msg.difficulty) difficulty = msg.difficulty;
-        if (msg.rosterChoices?.p1) {
-          rosterChoices.p1 = { ...msg.rosterChoices.p1 };
+        if (msg.rosterChoices) {
+          for (const k of ['p1', 'p2', 'p3', 'p4']) {
+            if (msg.rosterChoices[k] && k !== `p${net.mySlot}`) {
+              rosterChoices[k] = { ...msg.rosterChoices[k] };
+            }
+          }
         }
         syncSelectors();
       } else if (msg.type === 'startCutscene') {
@@ -330,10 +352,11 @@ const net = new OnlineManager({
         playerMode = msg.playerMode || 'coop';
         difficulty = msg.difficulty || difficulty;
         if (msg.rosterChoices) {
-          rosterChoices.p1 = { ...msg.rosterChoices.p1 };
-          rosterChoices.p2 = { ...msg.rosterChoices.p2 };
+          for (const k of ['p1', 'p2', 'p3', 'p4']) {
+            if (msg.rosterChoices[k]) rosterChoices[k] = { ...msg.rosterChoices[k] };
+          }
         }
-        startGameplay(msg.side, true);
+        startGameplay(msg.side, true, msg.playerCount || net.playerCount);
       } else if (msg.type === 'state' && mode === 'playing' && game) {
         game.applyNetSnapshot(msg.s);
         updateHUD();
@@ -424,18 +447,25 @@ function setDirKey(inp, dir, isDown) {
 
 const p1Input = makeInput();
 const p2Input = makeInput();
+const p3Input = makeInput();
+const p4Input = makeInput();
+const playerInputs = [p1Input, p2Input, p3Input, p4Input];
+
+function resetInput(inp) {
+  inp.up = false;
+  inp.down = false;
+  inp.left = false;
+  inp.right = false;
+  inp.aimLeft = false;
+  inp.aimRight = false;
+  inp.slash = false;
+  inp.shoot = false;
+  inp.shield = false;
+}
 
 function clearInputs() {
-  for (const inp of [p1Input, p2Input, guestLocalInput]) {
-    inp.up = false;
-    inp.down = false;
-    inp.left = false;
-    inp.right = false;
-    inp.aimLeft = false;
-    inp.aimRight = false;
-    inp.slash = false;
-    inp.shoot = false;
-    inp.shield = false;
+  for (const inp of [...playerInputs, guestLocalInput]) {
+    resetInput(inp);
   }
 }
 
@@ -465,35 +495,52 @@ function syncSelectors() {
   });
 
   const d = DIFFICULTIES[difficulty];
+  const count = getActivePlayerCount();
   const hpLabel = difficulty === 'easy' ? 'lower enemy HP' : difficulty === 'medium' ? 'normal enemy HP' : 'high enemy HP';
-  const p1H = getCharacterDef('healthy', rosterChoices.p1.healthy).name;
-  const p1J = getCharacterDef('junk', rosterChoices.p1.junk).name;
-  const p2H = getCharacterDef('healthy', rosterChoices.p2.healthy).name;
-  const p2J = getCharacterDef('junk', rosterChoices.p2.junk).name;
+  const hNames = [1, 2, 3, 4].slice(0, count).map((i) => getCharacterDef('healthy', rosterChoices[`p${i}`].healthy).name);
+  const jNames = [1, 2, 3, 4].slice(0, count).map((i) => getCharacterDef('junk', rosterChoices[`p${i}`].junk).name);
 
-  vsP1Name.textContent = p1H;
-  vsP2Name.textContent = p2J;
+  if (count >= 3) {
+    const team1 = [getCharacterDef('healthy', rosterChoices.p1.healthy).name, getCharacterDef('healthy', rosterChoices.p3.healthy).name];
+    const team2 = count >= 4
+      ? [getCharacterDef('junk', rosterChoices.p2.junk).name, getCharacterDef('junk', rosterChoices.p4.junk).name]
+      : [getCharacterDef('junk', rosterChoices.p2.junk).name];
+    vsTeam1Label.textContent = 'TEAM HEALTHY (P1 & P3)';
+    vsTeam2Label.textContent = count >= 4 ? 'TEAM JUNK (P2 & P4)' : 'TEAM JUNK (P2)';
+    vsP1Name.textContent = team1.join(' + ');
+    vsP2Name.textContent = team2.join(' + ');
+    vsTeam1Controls.textContent = 'Online Devices • Full Controls';
+    vsTeam2Controls.textContent = 'Online Devices • Full Controls';
+  } else {
+    vsTeam1Label.textContent = 'TEAM HEALTHY (P1)';
+    vsTeam2Label.textContent = 'TEAM JUNK (P2)';
+    vsP1Name.textContent = getCharacterDef('healthy', rosterChoices.p1.healthy).name;
+    vsP2Name.textContent = getCharacterDef('junk', rosterChoices.p2.junk).name;
+    vsTeam1Controls.textContent = net.isOnline ? 'Host Device • Full Controls' : 'WASD • Q/E Aim • F Slash • G Shoot • H Shield';
+    vsTeam2Controls.textContent = net.isOnline ? 'Guest Device • Full Controls' : 'Arrows • U/O Aim • J Slash • K Shoot • L Shield';
+  }
 
   if (playerMode === 'vs') {
-    modeTagline.textContent = `2-Player Showdown (${d.label}: ${hpLabel} for arena guards)! Pick heroes in Closet — first to 3 KOs wins!`;
+    const koGoal = count >= 3 ? 5 : 3;
+    modeTagline.textContent = `${count}P Team VS Showdown (${d.label}: ${hpLabel})! First team to ${koGoal} KOs wins Foodland!`;
     sideGrid.hidden = true;
     vsPanel.hidden = false;
   } else if (playerMode === 'coop') {
-    modeTagline.textContent = `2P Co-Op (${d.label}: ${d.crates} crates, ${hpLabel})! Customize P1 & P2 in Closet, then team up!`;
+    modeTagline.textContent = `${count}P Co-Op (${d.label}: ${d.crates} crates, ${hpLabel})! Up to 4 players online — team up & revive!`;
     sideGrid.hidden = false;
     vsPanel.hidden = true;
-    healthyTag.textContent = `2P CO-OP • ${d.label.toUpperCase()} (${d.crates})`;
-    healthyDesc.textContent = `P1 ${p1H} + P2 ${p2H} smash ${d.crates} Junk weapon crates and defeat the Soda Can King!`;
-    junkTag.textContent = `2P CO-OP • ${d.label.toUpperCase()} (${d.crates})`;
-    junkDesc.textContent = `P1 ${p1J} + P2 ${p2J} capture ${d.crates} Healthy supply crates and defeat the Carrot King!`;
+    healthyTag.textContent = `${count}P CO-OP • ${d.label.toUpperCase()} (${d.crates})`;
+    healthyDesc.textContent = `${hNames.join(' + ')} smash ${d.crates} Junk weapon crates and defeat the Soda Can King!`;
+    junkTag.textContent = `${count}P CO-OP • ${d.label.toUpperCase()} (${d.crates})`;
+    junkDesc.textContent = `${jNames.join(' + ')} capture ${d.crates} Healthy supply crates and defeat the Carrot King!`;
   } else {
     modeTagline.textContent = `${d.label} Difficulty: ${d.crates} crates & ${hpLabel}. Open Closet to swap characters anytime!`;
     sideGrid.hidden = false;
     vsPanel.hidden = true;
     healthyTag.textContent = `${d.label.toUpperCase()} • ${d.crates} CRATES`;
-    healthyDesc.textContent = `Playing as ${p1H}! Smash ${d.crates} Junk weapon crates and beat the Soda Can King.`;
+    healthyDesc.textContent = `Playing as ${hNames[0]}! Smash ${d.crates} Junk weapon crates and beat the Soda Can King.`;
     junkTag.textContent = `${d.label.toUpperCase()} • ${d.crates} CRATES`;
-    junkDesc.textContent = `Playing as ${p1J}! Seize ${d.crates} Healthy supply crates and beat the Carrot King.`;
+    junkDesc.textContent = `Playing as ${jNames[0]}! Seize ${d.crates} Healthy supply crates and beat the Carrot King.`;
   }
   const isGuestLocked = net.isGuest;
   document.getElementById('pickHealthy').disabled = isGuestLocked;
@@ -516,7 +563,6 @@ function syncUI() {
   touchControls.hidden = mode !== 'playing' || (playerMode !== '1p' && !net.isOnline);
   endOverlay.hidden = mode !== 'end';
   btnMenu.hidden = mode === 'title' || net.isGuest;
-  hudHeartsP2.hidden = playerMode === '1p';
   hudScore.hidden = playerMode === 'vs';
 
   // Keep normal pointer cursor visible; aim follows facing direction on movement
@@ -524,7 +570,7 @@ function syncUI() {
 
   if (mode === 'playing') {
     if (net.isOnline) {
-      const roleTag = net.isHost ? 'ONLINE HOST (P1)' : 'ONLINE GUEST (P2)';
+      const roleTag = net.isHost ? `ONLINE HOST (P1)` : `ONLINE GUEST (P${net.mySlot})`;
       controlsHint.textContent = `${roleTag} • Move: WASD / Arrows • Sword: Space / F • Gun: G / K • Shield: Shift / H`;
     } else {
       controlsHint.textContent = playerMode === '1p'
@@ -562,9 +608,10 @@ function startSide(side) {
   activeSide = side;
   clearInputs();
   mode = 'cutscene';
-  const heroes = [getCharacterDef(side, rosterChoices.p1[side])];
-  if (playerMode === 'coop') {
-    heroes.push(getCharacterDef(side, rosterChoices.p2[side]));
+  const count = getActivePlayerCount();
+  const heroes = [];
+  for (let i = 1; i <= count; i++) {
+    heroes.push(getCharacterDef(side, rosterChoices[`p${i}`][side]));
   }
   if (net.isHost) {
     net.send({
@@ -572,6 +619,7 @@ function startSide(side) {
       side,
       playerMode,
       difficulty,
+      playerCount: count,
       heroes: heroes.map((h) => ({ id: h.id, name: h.name })),
     });
   }
@@ -589,22 +637,25 @@ function startSide(side) {
   syncUI();
 }
 
-function startGameplay(side, fromNet = false) {
+function startGameplay(side, fromNet = false, forcedCount = null) {
   clearInputs();
   activeSide = side;
   mode = 'playing';
   cutscene = null;
+  const count = forcedCount || getActivePlayerCount();
   if (net.isHost && !fromNet) {
     net.send({
       type: 'startGame',
       side,
       playerMode,
       difficulty,
+      playerCount: count,
       rosterChoices,
     });
   }
   game = new FoodlandGame(side, {
     playerMode,
+    playerCount: count,
     difficulty,
     rosterChoices,
     reducedMotion,
@@ -633,18 +684,16 @@ function showEndScreen(result, fromNet = false) {
 
   if (result.playerMode === 'vs') {
     const p1Won = result.vsWinner === 1;
-    const p1Name = getCharacterDef('healthy', rosterChoices.p1.healthy).name;
-    const p2Name = getCharacterDef('junk', rosterChoices.p2.junk).name;
-    endBadge.textContent = `2-PLAYER SHOWDOWN (${result.difficultyLabel.toUpperCase()})`;
+    endBadge.textContent = `TEAM SHOWDOWN (${result.difficultyLabel.toUpperCase()})`;
     endTitle.textContent = p1Won
-      ? `Player 1 (${p1Name}) Wins!`
-      : `Player 2 (${p2Name}) Wins!`;
+      ? 'Team Healthy Wins!'
+      : 'Team Junk Food Wins!';
     endSummary.textContent = p1Won
-      ? `${p1Name} ruled the Foodland arena with the Carrot Sword & Spinach Pistol!`
-      : `${p2Name} dominated Foodland with the French Fry Sword, Hot Dog Gun & Chicken Nugget Shield!`;
+      ? 'The Healthy Side squad ruled Foodland with Carrot Swords & Spinach Pistols!'
+      : 'The Junk Food squad dominated Foodland with French Fry Swords, Hot Dog Guns & Chicken Nugget Shields!';
     endStats.innerHTML = `
-      <span class="stat-chip">P1 Healthy KOs: ${result.vsScores.p1}</span>
-      <span class="stat-chip">P2 Junk KOs: ${result.vsScores.p2}</span>
+      <span class="stat-chip">Healthy KOs: ${result.vsScores.p1}</span>
+      <span class="stat-chip">Junk KOs: ${result.vsScores.p2}</span>
       <span class="stat-chip">Time: ${result.timeSeconds}s</span>
     `;
     switchBtn.hidden = true;
@@ -687,10 +736,19 @@ function formatHearts(p, prefix = '') {
 function updateHUD() {
   if (!game) return;
   const isMulti = game.players.length > 1;
-  hudHearts.textContent = formatHearts(game.players[0], isMulti ? 'P1 ' : '');
-  if (isMulti) {
-    hudHeartsP2.textContent = formatHearts(game.players[1], 'P2 ');
+  while (hudHeartsWrap.children.length < game.players.length) {
+    const pill = document.createElement('div');
+    const idx = hudHeartsWrap.children.length + 1;
+    pill.className = `hud-pill hud-hearts${idx > 1 ? ` hud-hearts--p${idx}` : ''}`;
+    hudHeartsWrap.appendChild(pill);
   }
+  while (hudHeartsWrap.children.length > game.players.length) {
+    hudHeartsWrap.lastChild.remove();
+  }
+  game.players.forEach((p, idx) => {
+    const pill = hudHeartsWrap.children[idx];
+    if (pill) pill.textContent = formatHearts(p, isMulti ? `P${p.id} ` : '');
+  });
   hudObjective.textContent = game.objectiveText;
   hudScore.textContent = `Score: ${game.score}`;
 }
@@ -999,7 +1057,7 @@ function loop(ts) {
       }
     } else {
       if (!helpDialog.open && !closetDialog.open && !onlineDialog.open) {
-        game.update(dt, [p1Input, p2Input], viewW, viewH);
+        game.update(dt, playerInputs, viewW, viewH);
       }
       if (net.isHost) {
         netStateAccum += dt;
