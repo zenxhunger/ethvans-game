@@ -1,8 +1,8 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=9';
-import { sfx } from './audio.js?v=9';
-import { CutscenePlayer } from './cutscenes.js?v=9';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=9';
-import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=9';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=10';
+import { sfx } from './audio.js?v=10';
+import { CutscenePlayer } from './cutscenes.js?v=10';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=10';
+import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=10';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -65,6 +65,7 @@ const endBadge = document.getElementById('endBadge');
 const endTitle = document.getElementById('endTitle');
 const endSummary = document.getElementById('endSummary');
 const endStats = document.getElementById('endStats');
+const endGuestNote = document.getElementById('endGuestNote');
 
 const btnMenu = document.getElementById('btnMenu');
 const btnSound = document.getElementById('btnSound');
@@ -211,10 +212,39 @@ document.getElementById('btnHomeCloset').addEventListener('click', () => {
   renderCloset();
 });
 
-// Online Multiplayer Manager (WebRTC P2P via PeerJS)
+// Online Multiplayer Manager (TLS WebSocket MQTT Relay)
 const guestLocalInput = makeInput();
 let netStateAccum = 0;
 let netInputAccum = 0;
+let hostPhaseSeq = 0;
+let lastHostPhaseMsg = null;
+let lastAppliedPhaseSeq = 0;
+let phaseResyncAccum = 0;
+
+// Reliably send authoritative screen transitions (end / startCutscene / startGame / menu)
+// with a monotonic seq + short burst retries so a dropped QoS 0 packet can never desync Guests!
+function sendHostPhase(msg) {
+  hostPhaseSeq += 1;
+  const stamped = { ...msg, seq: hostPhaseSeq };
+  lastHostPhaseMsg = stamped;
+  phaseResyncAccum = 0;
+  if (!net.isHost) return;
+  net.send(stamped);
+  const mySeq = hostPhaseSeq;
+  setTimeout(() => {
+    if (net.isHost && hostPhaseSeq === mySeq) net.send(stamped);
+  }, 260);
+  setTimeout(() => {
+    if (net.isHost && hostPhaseSeq === mySeq) net.send(stamped);
+  }, 750);
+}
+
+function shouldApplyPhase(msg) {
+  if (typeof msg.seq !== 'number') return true;
+  if (msg.seq <= lastAppliedPhaseSeq) return false;
+  lastAppliedPhaseSeq = msg.seq;
+  return true;
+}
 
 function sendGuestInputNow() {
   if (!net.isGuest || mode !== 'playing') return;
@@ -288,6 +318,8 @@ const net = new OnlineManager({
   },
   onDisconnect: () => {
     clearInputs();
+    lastAppliedPhaseSeq = 0;
+    lastHostPhaseMsg = null;
     if (mode !== 'title') {
       showTitle(true);
     }
@@ -329,7 +361,9 @@ const net = new OnlineManager({
     }
 
     if (net.isGuest) {
-      if (msg.type === 'lobby') {
+      if (msg.type === 'welcome') {
+        lastAppliedPhaseSeq = 0;
+      } else if (msg.type === 'lobby') {
         if (msg.playerMode) playerMode = msg.playerMode;
         if (msg.difficulty) difficulty = msg.difficulty;
         if (Array.isArray(msg.vsSides) && msg.vsSides.length >= 2) {
@@ -346,6 +380,7 @@ const net = new OnlineManager({
         }
         syncSelectors();
       } else if (msg.type === 'startCutscene') {
+        if (!shouldApplyPhase(msg)) return;
         if (onlineDialog.open) onlineDialog.close();
         playerMode = msg.playerMode || 'coop';
         difficulty = msg.difficulty || difficulty;
@@ -363,6 +398,7 @@ const net = new OnlineManager({
         if (typeof msg.paused === 'boolean') cutscene.paused = msg.paused;
         syncUI();
       } else if (msg.type === 'startGame') {
+        if (!shouldApplyPhase(msg)) return;
         if (onlineDialog.open) onlineDialog.close();
         playerMode = msg.playerMode || 'coop';
         difficulty = msg.difficulty || difficulty;
@@ -381,8 +417,10 @@ const net = new OnlineManager({
         game.applyNetSnapshot(msg.s);
         updateHUD();
       } else if (msg.type === 'end') {
+        if (!shouldApplyPhase(msg)) return;
         showEndScreen(msg.result, true);
       } else if (msg.type === 'menu') {
+        if (!shouldApplyPhase(msg)) return;
         showTitle(true);
       }
     }
@@ -665,7 +703,7 @@ function showTitle(fromNet = false) {
   cutscene = null;
   game = null;
   if (net.isHost && !fromNet) {
-    net.send({ type: 'menu' });
+    sendHostPhase({ type: 'menu' });
   }
   syncSelectors();
   syncUI();
@@ -685,7 +723,7 @@ function startStoryCutscene(side, deck, onDone) {
     heroes.push(getCharacterDef(side, rosterChoices[`p${i}`][side]));
   }
   if (net.isHost) {
-    net.send({
+    sendHostPhase({
       type: 'startCutscene',
       side,
       deck,
@@ -735,7 +773,7 @@ function startGameplay(side, fromNet = false, forcedCount = null, storyChapter =
     storyState.chapter = activeStoryChapter;
   }
   if (net.isHost && !fromNet) {
-    net.send({
+    sendHostPhase({
       type: 'startGame',
       side,
       playerMode,
@@ -805,8 +843,14 @@ function handleGameEnd(result) {
 function showEndScreen(result, fromNet = false) {
   clearInputs();
   mode = 'end';
+  game = null;
+  cutscene = null;
+  if (fromNet) {
+    if (result?.won) sfx.victory();
+    else sfx.defeat();
+  }
   if (net.isHost && !fromNet) {
-    net.send({ type: 'end', result });
+    sendHostPhase({ type: 'end', result });
   }
 
   const switchBtn = document.getElementById('btnSwitchSide');
@@ -814,6 +858,12 @@ function showEndScreen(result, fromNet = false) {
   const backTitleBtn = document.getElementById('btnBackTitle');
   playAgainBtn.hidden = net.isGuest;
   backTitleBtn.hidden = net.isGuest;
+  endGuestNote.hidden = !net.isGuest;
+  if (net.isGuest) {
+    endGuestNote.textContent = result?.won
+      ? 'Waiting for Host (P1) to replay or return to Foodland...'
+      : `Waiting for Host (P1) to retry Day ${result?.storyChapter || 1} or return to Foodland...`;
+  }
 
   if (result.playerMode === 'vs') {
     const p1Won = result.vsWinner === 1;
@@ -1186,6 +1236,13 @@ function loop(ts) {
   const viewH = window.innerHeight;
 
   if (mode === 'title' || mode === 'end') {
+    if (mode === 'end' && net.isHost && lastHostPhaseMsg?.type === 'end') {
+      phaseResyncAccum += dt;
+      if (phaseResyncAccum >= 1.5) {
+        phaseResyncAccum = 0;
+        net.send(lastHostPhaseMsg);
+      }
+    }
     bgTime += reducedMotion ? dt * 0.2 : dt;
     drawFoodlandBackdrop(ctx, viewW, viewH, bgTime);
     return;
@@ -1201,7 +1258,7 @@ function loop(ts) {
     if (net.isGuest) {
       game.updateRemoteVisuals(dt, viewW, viewH);
       netInputAccum += dt;
-      if (netInputAccum >= 0.04) {
+      if (netInputAccum >= 1 / 15) {
         netInputAccum = 0;
         sendGuestInputNow();
       }
@@ -1211,7 +1268,7 @@ function loop(ts) {
       }
       if (mode === 'playing' && game && net.isHost) {
         netStateAccum += dt;
-        if (netStateAccum >= 1 / 24) {
+        if (netStateAccum >= 1 / 15) {
           netStateAccum = 0;
           net.send({ type: 'state', s: game.getNetSnapshot() });
         }

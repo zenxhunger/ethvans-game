@@ -8,8 +8,8 @@ export const PUBLIC_GAME_URL = 'https://zenxhunger.github.io/junk-food-vs-health
 
 const TOPIC_PREFIX = 'foodland/jfhs/v1/';
 const BROKER_URLS = [
-  'wss://broker.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt',
+  'wss://broker.emqx.io:8084/mqtt',
 ];
 
 const enc = new TextEncoder();
