@@ -1,8 +1,8 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=13';
-import { sfx } from './audio.js?v=13';
-import { CutscenePlayer } from './cutscenes.js?v=13';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=13';
-import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=13';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=14';
+import { sfx } from './audio.js?v=14';
+import { CutscenePlayer } from './cutscenes.js?v=14';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=14';
+import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=14';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');

@@ -198,9 +198,9 @@ export const SHOP_UPGRADES = [
 ];
 
 export const COIN_REWARDS = {
-  easy: { chapter: 30, bossBonus: 50, vsWin: 60 },
-  medium: { chapter: 50, bossBonus: 80, vsWin: 80 },
-  hard: { chapter: 75, bossBonus: 120, vsWin: 100 },
+  easy: { chapter: 10, bossBonus: 20, vsWin: 20 },
+  medium: { chapter: 18, bossBonus: 30, vsWin: 30 },
+  hard: { chapter: 25, bossBonus: 45, vsWin: 40 },
 };
 
 export const DIFFICULTIES = {
