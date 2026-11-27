@@ -478,6 +478,12 @@ body {
   gap: 0.5rem;
 }
 
+@media (max-width: 440px) {
+  .online-join-row {
+    flex-direction: column;
+  }
+}
+
 .comic-input {
   flex: 1;
   min-width: 0;

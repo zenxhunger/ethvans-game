@@ -237,13 +237,15 @@ export function generateRoomCode() {
 }
 
 export function normalizeRoomCode(raw) {
-  const cleaned = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const cleaned = String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 16);
   if (!cleaned) return '';
-  if (cleaned.startsWith('FOOD') && cleaned.length >= 8) {
-    return `FOOD-${cleaned.slice(4, 8)}`;
-  }
-  if (cleaned.length === 4) {
-    return `FOOD-${cleaned}`;
+  if (/^FOOD[A-Z0-9]{4}$/.test(cleaned)) {
+    return `FOOD-${cleaned.slice(4)}`;
   }
   return cleaned;
 }
@@ -370,8 +372,14 @@ export class OnlineManager {
   }
 
   hostRoom(customCode = '') {
+    const rawTrimmed = String(customCode || '').trim();
+    const cleaned = normalizeRoomCode(rawTrimmed);
+    if (rawTrimmed && cleaned.length < 2) {
+      this._emitStatus('error', 'Pick a room code with at least 2 letters or numbers (or leave blank for a random code).');
+      return;
+    }
     this.disconnect(true);
-    const code = normalizeRoomCode(customCode) || generateRoomCode();
+    const code = cleaned || generateRoomCode();
     this.role = 'host';
     this.mySlot = 1;
     this.roomCode = code;
@@ -472,8 +480,8 @@ export class OnlineManager {
 
   joinRoom(rawCode) {
     const code = normalizeRoomCode(rawCode);
-    if (!code || code.length < 4) {
-      this._emitStatus('error', 'Please enter a valid room code (like FOOD-4821).');
+    if (!code || code.length < 2) {
+      this._emitStatus('error', 'Please enter a valid room code (like PIZZA or FOOD-4821).');
       return;
     }
 

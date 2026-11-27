@@ -1,8 +1,8 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=10';
-import { sfx } from './audio.js?v=10';
-import { CutscenePlayer } from './cutscenes.js?v=10';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=10';
-import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=10';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=11';
+import { sfx } from './audio.js?v=11';
+import { CutscenePlayer } from './cutscenes.js?v=11';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=11';
+import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=11';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -41,6 +41,7 @@ const onlineStatusText = document.getElementById('onlineStatusText');
 const onlineShareBox = document.getElementById('onlineShareBox');
 const onlineCodeValue = document.getElementById('onlineCodeValue');
 const btnCopyRoomLink = document.getElementById('btnCopyRoomLink');
+const hostCodeInput = document.getElementById('hostCodeInput');
 const btnHostRoom = document.getElementById('btnHostRoom');
 const joinCodeInput = document.getElementById('joinCodeInput');
 const btnJoinRoom = document.getElementById('btnJoinRoom');
@@ -430,7 +431,16 @@ const net = new OnlineManager({
 btnHostRoom.addEventListener('click', () => {
   sfx.unlock();
   sfx.click();
-  net.hostRoom();
+  net.hostRoom(hostCodeInput.value);
+});
+
+hostCodeInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    sfx.unlock();
+    sfx.click();
+    net.hostRoom(hostCodeInput.value);
+  }
 });
 
 btnJoinRoom.addEventListener('click', () => {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Junk Food VS Healthy Stuff — Foodland</title>
-  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="styles.css?v=11" />
 </head>
 <body>
   <main id="app" class="app-shell">
@@ -216,10 +216,13 @@
       </div>
 
       <div class="online-controls">
-        <button type="button" id="btnHostRoom" class="comic-btn comic-btn--primary">Create Online Room (Host P1)</button>
+        <div class="online-join-row">
+          <input type="text" id="hostCodeInput" class="comic-input" placeholder="Pick a code (e.g. PIZZA)" maxlength="16" aria-label="Choose your room code (optional)" />
+          <button type="button" id="btnHostRoom" class="comic-btn comic-btn--primary">Create Room (Host P1)</button>
+        </div>
 
         <div class="online-join-row">
-          <input type="text" id="joinCodeInput" class="comic-input" placeholder="Enter code (e.g. FOOD-4821)" maxlength="12" aria-label="Room code" />
+          <input type="text" id="joinCodeInput" class="comic-input" placeholder="Enter code (e.g. PIZZA)" maxlength="16" aria-label="Room code to join" />
           <button type="button" id="btnJoinRoom" class="comic-btn comic-btn--secondary">Join Room</button>
         </div>
 
@@ -231,6 +234,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="src/main.js?v=10"></script>
+  <script type="module" src="src/main.js?v=11"></script>
 </body>
 </html>
