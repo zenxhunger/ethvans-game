@@ -1,8 +1,8 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=7';
-import { sfx } from './audio.js?v=7';
-import { CutscenePlayer } from './cutscenes.js?v=7';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=7';
-import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=7';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=8';
+import { sfx } from './audio.js?v=8';
+import { CutscenePlayer } from './cutscenes.js?v=8';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=8';
+import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=8';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -49,7 +49,6 @@ const btnLeaveRoom = document.getElementById('btnLeaveRoom');
 const cutsceneOverlay = document.getElementById('cutsceneOverlay');
 const cutsceneProgress = document.getElementById('cutsceneProgress');
 const btnCutscenePause = document.getElementById('btnCutscenePause');
-const btnCutsceneNext = document.getElementById('btnCutsceneNext');
 const btnCutsceneSkip = document.getElementById('btnCutsceneSkip');
 
 const hudStatus = document.getElementById('hudStatus');
@@ -654,16 +653,7 @@ function syncUI() {
   if (mode === 'cutscene' && cutscene) {
     cutsceneProgress.textContent = cutscene.progressText;
     btnCutscenePause.textContent = cutscene.paused ? 'Play' : 'Pause';
-    let nextLabel = 'Next ▸';
-    if (cutscene.isLastPanel) {
-      if (cutscene.deck === 'epilogue') nextLabel = 'Finish Story! ▸';
-      else if (cutscene.deck === 'day2') nextLabel = 'Start Day 2! ▸';
-      else if (cutscene.deck === 'day3') nextLabel = 'Fight the King! ▸';
-      else nextLabel = playerMode === '1p' ? 'Start Day 1! ▸' : 'Start Mission! ▸';
-    }
-    btnCutsceneNext.textContent = nextLabel;
     btnCutscenePause.hidden = net.isGuest;
-    btnCutsceneNext.hidden = net.isGuest;
     btnCutsceneSkip.hidden = net.isGuest;
   }
 }
@@ -682,6 +672,9 @@ function showTitle(fromNet = false) {
 
 function startStoryCutscene(side, deck, onDone) {
   clearInputs();
+  if (document.activeElement && document.activeElement !== document.body) {
+    document.activeElement.blur();
+  }
   activeSide = side;
   mode = 'cutscene';
   game = null;
@@ -700,6 +693,9 @@ function startSide(side) {
   if (net.isGuest) return;
   sfx.unlock();
   sfx.click();
+  if (document.activeElement && document.activeElement !== document.body) {
+    document.activeElement.blur();
+  }
   activeSide = side;
   clearInputs();
   mode = 'cutscene';
@@ -958,12 +954,6 @@ btnCutscenePause.addEventListener('click', () => {
     if (net.isHost) net.send({ type: 'cutsceneSync', index: cutscene.index, paused: cutscene.paused });
   }
 });
-btnCutsceneNext.addEventListener('click', () => {
-  if (mode === 'cutscene' && cutscene && !net.isGuest) {
-    cutscene.next();
-    syncUI();
-  }
-});
 btnCutsceneSkip.addEventListener('click', () => {
   if (mode === 'cutscene' && cutscene && !net.isGuest) {
     cutscene.skip();
@@ -1066,10 +1056,10 @@ function handleKey(e, isDown) {
 window.addEventListener('keydown', (e) => {
   if (helpDialog.open || closetDialog.open || onlineDialog.open) return;
 
-  if (mode === 'cutscene' && !net.isGuest && (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowRight')) {
-    e.preventDefault();
-    cutscene.next();
-    syncUI();
+  if (mode === 'cutscene') {
+    if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowRight') {
+      e.preventDefault();
+    }
     return;
   }
 
@@ -1099,11 +1089,6 @@ canvas.addEventListener('pointerleave', () => {
 });
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (mode === 'cutscene' && cutscene) {
-    cutscene.next();
-    syncUI();
-    return;
-  }
   if (mode !== 'playing' || e.pointerType !== 'mouse') return;
   sfx.unlock();
   p1Input.hasPointerAim = true;
