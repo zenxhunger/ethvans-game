@@ -1,8 +1,8 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=3';
-import { sfx } from './audio.js?v=3';
-import { CutscenePlayer } from './cutscenes.js?v=3';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=3';
-import { OnlineManager, normalizeRoomCode, MAX_ONLINE_PLAYERS } from './net.js?v=3';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=4';
+import { sfx } from './audio.js?v=4';
+import { CutscenePlayer } from './cutscenes.js?v=4';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=4';
+import { OnlineManager, normalizeRoomCode, MAX_ONLINE_PLAYERS } from './net.js?v=4';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -415,6 +415,14 @@ let cutscene = null;
 let game = null;
 let bgTime = 0;
 
+// 1-Player 3-Day Story Campaign state
+let storyState = {
+  chapter: 1,
+  totalScore: 0,
+  totalCrates: 0,
+  totalTime: 0,
+};
+
 function makeInput() {
   return {
     up: false,
@@ -534,13 +542,13 @@ function syncSelectors() {
     junkTag.textContent = `${count}P CO-OP • ${d.label.toUpperCase()} (${d.crates})`;
     junkDesc.textContent = `${jNames.join(' + ')} capture ${d.crates} Healthy supply crates and defeat the Carrot King!`;
   } else {
-    modeTagline.textContent = `${d.label} Difficulty: ${d.crates} crates & ${hpLabel}. Open Closet to swap characters anytime!`;
+    modeTagline.textContent = `1P 3-Day Story Mode (${d.label}: ${d.crates} crates, ${hpLabel})! Cutscenes, live radio comms & Boss Duel!`;
     sideGrid.hidden = false;
     vsPanel.hidden = true;
-    healthyTag.textContent = `${d.label.toUpperCase()} • ${d.crates} CRATES`;
-    healthyDesc.textContent = `Playing as ${hNames[0]}! Smash ${d.crates} Junk weapon crates and beat the Soda Can King.`;
-    junkTag.textContent = `${d.label.toUpperCase()} • ${d.crates} CRATES`;
-    junkDesc.textContent = `Playing as ${jNames[0]}! Seize ${d.crates} Healthy supply crates and beat the Carrot King.`;
+    healthyTag.textContent = `3-DAY STORY • ${d.label.toUpperCase()} (${d.crates})`;
+    healthyDesc.textContent = `Star as ${hNames[0]}! Play Day 1, Day 2 & Day 3 across Foodland to stop the Soda Can King!`;
+    junkTag.textContent = `3-DAY STORY • ${d.label.toUpperCase()} (${d.crates})`;
+    junkDesc.textContent = `Star as ${jNames[0]}! March across Day 1, Day 2 & Day 3 to feed the Junk Kingdom and face the Carrot King!`;
   }
   const isGuestLocked = net.isGuest;
   document.getElementById('pickHealthy').disabled = isGuestLocked;
@@ -582,7 +590,14 @@ function syncUI() {
   if (mode === 'cutscene' && cutscene) {
     cutsceneProgress.textContent = cutscene.progressText;
     btnCutscenePause.textContent = cutscene.paused ? 'Play' : 'Pause';
-    btnCutsceneNext.textContent = cutscene.isLastPanel ? 'Start Mission! ▸' : 'Next ▸';
+    let nextLabel = 'Next ▸';
+    if (cutscene.isLastPanel) {
+      if (cutscene.deck === 'epilogue') nextLabel = 'Finish Story! ▸';
+      else if (cutscene.deck === 'day2') nextLabel = 'Start Day 2! ▸';
+      else if (cutscene.deck === 'day3') nextLabel = 'Fight the King! ▸';
+      else nextLabel = playerMode === '1p' ? 'Start Day 1! ▸' : 'Start Mission! ▸';
+    }
+    btnCutsceneNext.textContent = nextLabel;
     btnCutscenePause.hidden = net.isGuest;
     btnCutsceneNext.hidden = net.isGuest;
     btnCutsceneSkip.hidden = net.isGuest;
@@ -601,6 +616,22 @@ function showTitle(fromNet = false) {
   syncUI();
 }
 
+function startStoryCutscene(side, deck, onDone) {
+  clearInputs();
+  activeSide = side;
+  mode = 'cutscene';
+  game = null;
+  const heroes = [getCharacterDef(side, rosterChoices.p1[side])];
+  cutscene = new CutscenePlayer(
+    side,
+    onDone,
+    () => syncUI(),
+    heroes,
+    deck
+  );
+  syncUI();
+}
+
 function startSide(side) {
   if (net.isGuest) return;
   sfx.unlock();
@@ -608,6 +639,11 @@ function startSide(side) {
   activeSide = side;
   clearInputs();
   mode = 'cutscene';
+  if (playerMode === '1p') {
+    storyState = { chapter: 1, totalScore: 0, totalCrates: 0, totalTime: 0 };
+    startStoryCutscene(side, 'intro', () => startGameplay(side, false, 1, 1));
+    return;
+  }
   const count = getActivePlayerCount();
   const heroes = [];
   for (let i = 1; i <= count; i++) {
@@ -632,17 +668,22 @@ function startSide(side) {
         net.send({ type: 'cutsceneSync', index: cutscene.index, paused: cutscene.paused });
       }
     },
-    heroes
+    heroes,
+    'intro'
   );
   syncUI();
 }
 
-function startGameplay(side, fromNet = false, forcedCount = null) {
+function startGameplay(side, fromNet = false, forcedCount = null, storyChapter = null) {
   clearInputs();
   activeSide = side;
   mode = 'playing';
   cutscene = null;
   const count = forcedCount || getActivePlayerCount();
+  const activeStoryChapter = playerMode === '1p' ? (storyChapter || storyState.chapter || 1) : null;
+  if (activeStoryChapter) {
+    storyState.chapter = activeStoryChapter;
+  }
   if (net.isHost && !fromNet) {
     net.send({
       type: 'startGame',
@@ -657,9 +698,10 @@ function startGameplay(side, fromNet = false, forcedCount = null) {
     playerMode,
     playerCount: count,
     difficulty,
+    storyChapter: activeStoryChapter,
     rosterChoices,
     reducedMotion,
-    onEnd: (res) => showEndScreen(res, false),
+    onEnd: (res) => handleGameEnd(res),
   });
   syncUI();
   updateHUD();
@@ -667,6 +709,43 @@ function startGameplay(side, fromNet = false, forcedCount = null) {
     document.activeElement.blur();
   }
   canvas.focus({ preventScroll: true });
+}
+
+function handleGameEnd(result) {
+  // 1-Player 3-Day Story Campaign progression!
+  if (result.playerMode === '1p' && result.storyChapter) {
+    if (result.won && result.storyChapter === 1) {
+      storyState.totalScore += result.score;
+      storyState.totalCrates += result.cratesDone;
+      storyState.totalTime += result.timeSeconds;
+      storyState.chapter = 2;
+      startStoryCutscene(result.side, 'day2', () => startGameplay(result.side, false, 1, 2));
+      return;
+    }
+    if (result.won && result.storyChapter === 2) {
+      storyState.totalScore += result.score;
+      storyState.totalCrates += result.cratesDone;
+      storyState.totalTime += result.timeSeconds;
+      storyState.chapter = 3;
+      startStoryCutscene(result.side, 'day3', () => startGameplay(result.side, false, 1, 3));
+      return;
+    }
+    if (result.won && result.storyChapter === 3) {
+      storyState.totalScore += result.score;
+      storyState.totalTime += result.timeSeconds;
+      const fullResult = {
+        ...result,
+        storyComplete: true,
+        score: storyState.totalScore,
+        cratesDone: storyState.totalCrates,
+        cratesTotal: DIFFICULTIES[difficulty].crates,
+        timeSeconds: storyState.totalTime,
+      };
+      startStoryCutscene(result.side, 'epilogue', () => showEndScreen(fullResult, false));
+      return;
+    }
+  }
+  showEndScreen(result, false);
 }
 
 function showEndScreen(result, fromNet = false) {
@@ -699,19 +778,26 @@ function showEndScreen(result, fromNet = false) {
     switchBtn.hidden = true;
   } else {
     const isHealthy = result.side === 'healthy';
+    const heroName = getCharacterDef(result.side, rosterChoices.p1[result.side]).name;
     switchBtn.hidden = net.isGuest;
     if (result.won) {
-      endBadge.textContent = `${result.difficultyLabel.toUpperCase()} VICTORY!`;
+      endBadge.textContent = result.storyComplete
+        ? `3-DAY STORY COMPLETE (${result.difficultyLabel.toUpperCase()})!`
+        : `${result.difficultyLabel.toUpperCase()} VICTORY!`;
       endTitle.textContent = isHealthy ? 'Healthy Side Wins!' : 'Junk Food Side Wins!';
       endSummary.textContent = isHealthy
-        ? `You smashed all ${result.cratesTotal} Junk weapon crates and defeated the Soda Can Junk King!`
-        : `You captured all ${result.cratesTotal} Healthy supply crates with your French Fry Sword & Hot Dog Gun and defeated the Carrot King!`;
+        ? `${heroName} completed the 3-day mission, smashed all ${result.cratesTotal} Junk weapon crates, and defeated the Soda Can Junk King!`
+        : `${heroName} completed the 3-day march, seized all ${result.cratesTotal} Healthy supply crates, and defeated the Carrot King!`;
+      playAgainBtn.textContent = result.storyComplete ? 'Replay Full Story' : 'Play Again';
     } else {
-      endBadge.textContent = `${result.difficultyLabel.toUpperCase()} — MISSION FAILED`;
-      endTitle.textContent = result.playerMode === 'coop' ? 'Both Heroes Down!' : 'Try Again, Hero!';
+      endBadge.textContent = result.storyChapter
+        ? `DAY ${result.storyChapter} / 3 — DEFEATED`
+        : `${result.difficultyLabel.toUpperCase()} — MISSION FAILED`;
+      endTitle.textContent = result.playerMode === 'coop' ? 'All Heroes Down!' : 'Try Again, Hero!';
       endSummary.textContent = isHealthy
-        ? 'The Junk Kingdom guards overwhelmed you. Aim your Spinach Pistol, time your Egg Shield reflects, and jump back in!'
-        : 'The Healthy Kingdom guards held the line. Aim your Hot Dog Gun, block with your Chicken Nugget Shield, and raid again!';
+        ? `${heroName} fell on Day ${result.storyChapter || 1}! Time your Egg Shield reflects and try again!`
+        : `${heroName} fell on Day ${result.storyChapter || 1}! Block with your Chicken Nugget Shield and raid again!`;
+      playAgainBtn.textContent = result.storyChapter ? `Retry Day ${result.storyChapter}` : 'Play Again';
     }
     endStats.innerHTML = `
       <span class="stat-chip">Difficulty: ${result.difficultyLabel}</span>
@@ -719,7 +805,7 @@ function showEndScreen(result, fromNet = false) {
       <span class="stat-chip">${isHealthy ? 'Weapons Smashed' : 'Supplies Taken'}: ${result.cratesDone} / ${result.cratesTotal}</span>
       <span class="stat-chip">Time: ${result.timeSeconds}s</span>
     `;
-    switchBtn.textContent = isHealthy ? 'Play Junk Food Side' : 'Play Healthy Side';
+    switchBtn.textContent = isHealthy ? 'Play Junk Food Story' : 'Play Healthy Story';
   }
 
   syncUI();
@@ -818,7 +904,15 @@ btnSound.addEventListener('click', () => {
 });
 document.getElementById('btnPlayAgain').addEventListener('click', () => {
   sfx.click();
-  startGameplay(activeSide);
+  if (playerMode === '1p') {
+    if (document.getElementById('btnPlayAgain').textContent.includes('Replay Full Story')) {
+      startSide(activeSide);
+    } else {
+      startGameplay(activeSide, false, 1, storyState.chapter);
+    }
+  } else {
+    startGameplay(activeSide);
+  }
 });
 document.getElementById('btnSwitchSide').addEventListener('click', () => {
   startSide(activeSide === 'healthy' ? 'junk' : 'healthy');

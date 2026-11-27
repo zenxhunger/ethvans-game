@@ -186,9 +186,19 @@ export class FoodlandGame {
   // playerMode: '1p' | 'coop' | 'vs'
   // difficulty: 'easy' | 'medium' | 'hard'
   // playerCount: 1..4
-  constructor(side, { playerMode = '1p', playerCount = null, difficulty = 'medium', rosterChoices = null, onEnd, reducedMotion = false }) {
+  // storyChapter: null (standard Co-Op/VS) | 1 | 2 | 3 (1-Player 3-Chapter Story Mode!)
+  constructor(side, {
+    playerMode = '1p',
+    playerCount = null,
+    difficulty = 'medium',
+    storyChapter = null,
+    rosterChoices = null,
+    onEnd,
+    reducedMotion = false,
+  }) {
     this.side = side;
     this.playerMode = playerMode;
+    this.storyChapter = playerMode === '1p' ? storyChapter : null;
     this.diff = DIFFICULTIES[difficulty] || DIFFICULTIES.medium;
     this.onEnd = onEnd;
     this.reducedMotion = reducedMotion;
@@ -210,15 +220,31 @@ export class FoodlandGame {
       return rosterChoices?.[key]?.[s] || defaults[slotIdx][s];
     };
 
-    this.worldW = playerMode === 'vs' ? VS_W : this.diff.worldW;
-    this.worldH = playerMode === 'vs' ? VS_H : this.diff.worldH;
-    this.bossGateX = this.worldW - 420;
+    if (playerMode === 'vs') {
+      this.worldW = VS_W;
+      this.worldH = VS_H;
+    } else if (this.storyChapter === 3) {
+      // Dedicated Royal Throne Yard duel arena for Day 3 Boss Showdown!
+      this.worldW = 1220;
+      this.worldH = 780;
+    } else if (this.storyChapter === 1 || this.storyChapter === 2) {
+      this.worldW = Math.round(this.diff.worldW * 0.78);
+      this.worldH = Math.round(this.diff.worldH * 0.82);
+    } else {
+      this.worldW = this.diff.worldW;
+      this.worldH = this.diff.worldH;
+    }
+    this.bossGateX = this.storyChapter === 3 ? 40 : (this.storyChapter ? this.worldW - 80 : this.worldW - 420);
 
     this.time = 0;
     this.score = 0;
     this.shake = 0;
     this.ended = false;
     this.alarmWavesTriggered = 0;
+
+    // Live in-game comic radio dialogue box for Story Mode!
+    this.storyDialogue = null;
+    this._storyMilestones = { firstCrate: false, halfCrates: false, lowHp: false };
 
     this.camera = { x: 0, y: 0, zoom: 1 };
     this.obstacles = [];
@@ -228,7 +254,7 @@ export class FoodlandGame {
     this.pickups = [];
     this.particles = [];
     this.popups = [];
-    this.bossUnlocked = false;
+    this.bossUnlocked = this.storyChapter === 3;
     this.boss = null;
     this.mouseScreen = { active: false, x: 0, y: 0 };
     this._netPopups = [];
@@ -262,11 +288,6 @@ export class FoodlandGame {
       this._buildVSArena();
     } else {
       const isHealthy = side === 'healthy';
-      this.bannerText = isHealthy
-        ? `${this.diff.label.toUpperCase()}: Smash all ${this.diff.crates} Junk Weapon Crates!`
-        : `${this.diff.label.toUpperCase()}: Capture all ${this.diff.crates} Healthy Supply Crates!`;
-      this.bannerTimer = 4.0;
-
       this.players = [];
       const spacing = count >= 4 ? 54 : 68;
       for (let i = 0; i < count; i++) {
@@ -282,8 +303,65 @@ export class FoodlandGame {
         );
         this.players.push(pl);
       }
-      this._buildCampaignLevel();
+
+      if (this.storyChapter === 3) {
+        this._buildBossDuelChapter();
+      } else {
+        this._buildCampaignLevel();
+      }
+
+      const heroName = this.players[0].charName;
+      if (this.storyChapter === 1) {
+        this.bannerText = isHealthy
+          ? `DAY 1 — THE FRY BORDER (${this.crates.length} Weapon Crates)`
+          : `DAY 1 — THE BROCCOLI WOODS (${this.crates.length} Supply Crates)`;
+        this.bannerTimer = 3.2;
+        this.showStoryLine(
+          isHealthy ? 'apple' : 'sodaKing',
+          isHealthy ? 'Apple Guard (Radio)' : 'Soda Can King',
+          isHealthy
+            ? `Psst, ${heroName}! Smash the ${this.crates.length} weapon crates along the Fry Border!`
+            : `${heroName}! Grab the ${this.crates.length} Healthy supply crates in the Broccoli Woods!`,
+          5.0
+        );
+      } else if (this.storyChapter === 2) {
+        this.bannerText = isHealthy
+          ? `DAY 2 — THE GREASE ARMORY (${this.crates.length} Weapon Crates)`
+          : `DAY 2 — VEGGIE PLAZA (${this.crates.length} Supply Crates)`;
+        this.bannerTimer = 3.2;
+        this.showStoryLine(
+          isHealthy ? 'carrotKing' : 'sodaKing',
+          isHealthy ? 'Carrot King' : 'Soda Can King',
+          isHealthy
+            ? `Almost there, ${heroName}! Destroy the final ${this.crates.length} weapon crates to reach the Junk King!`
+            : `Veggie Plaza is right ahead, ${heroName}! Seize the final ${this.crates.length} crates!`,
+          5.0
+        );
+      } else if (this.storyChapter === 3) {
+        this.bannerText = isHealthy
+          ? 'DAY 3 — DEFEAT THE SODA CAN JUNK KING!'
+          : 'DAY 3 — DEFEAT THE CROWNED CARROT KING!';
+        this.bannerTimer = 3.5;
+        this.showStoryLine(
+          isHealthy ? 'sodaKing' : 'carrotKing',
+          isHealthy ? 'Soda Can Junk King' : 'Carrot King',
+          isHealthy
+            ? `No more hiding, ${heroName}! Taste the fizz of the Junk King!`
+            : `For the Broccoli Trees and Foodland — en garde, ${heroName}!`,
+          4.8
+        );
+      } else {
+        this.bannerText = isHealthy
+          ? `${this.diff.label.toUpperCase()}: Smash all ${this.diff.crates} Junk Weapon Crates!`
+          : `${this.diff.label.toUpperCase()}: Capture all ${this.diff.crates} Healthy Supply Crates!`;
+        this.bannerTimer = 4.0;
+      }
     }
+  }
+
+  showStoryLine(speaker, title, text, duration = 4.6) {
+    if (!this.storyChapter) return;
+    this.storyDialogue = { speaker, title, text, timer: duration, maxTimer: duration };
   }
 
   _makePlayer(id, x, y, side, avatar, team, baseMaxHp) {
@@ -321,44 +399,86 @@ export class FoodlandGame {
     };
   }
 
+  _buildBossDuelChapter() {
+    const isHealthy = this.side === 'healthy';
+    const propKind = isHealthy ? 'fryTower' : 'broccoliTree';
+    // 4 tactical cover pillars around the Royal Throne Arena
+    for (const [x, y] of [[370, 210], [370, 570], [830, 210], [830, 570]]) {
+      this.obstacles.push({ x, y, r: 34, kind: propKind });
+    }
+    // 2 royal bodyguards at the start of the duel
+    const kinds = isHealthy ? ['pizza', 'fries'] : ['carrot', 'apple'];
+    this._spawnEnemy(740, 260, kinds[0], 'enemies', true);
+    this._spawnEnemy(740, 520, kinds[1], 'enemies', true);
+
+    const bossHp = this.diff.bossHpSolo;
+    this.boss = {
+      x: 980,
+      y: this.worldH / 2,
+      r: 35,
+      hp: bossHp,
+      maxHp: bossHp,
+      facing: -1,
+      walk: 0,
+      hitFlash: 0,
+      attackTimer: 1.3,
+      telegraphTimer: 0,
+      pendingDashVx: 0,
+      pendingDashVy: 0,
+      dashTimer: 0,
+      dashVx: 0,
+      dashVy: 0,
+      dashComboLeft: 0,
+      enraged: false,
+      minionCooldown: 7.5,
+      alive: true,
+      name: isHealthy ? 'Soda Can Junk King' : 'Carrot King',
+    };
+  }
+
   _buildCampaignLevel() {
     const isHealthy = this.side === 'healthy';
     const propKind = isHealthy ? 'fryTower' : 'broccoliTree';
-    const minX = 350;
-    const maxX = this.bossGateX - 110;
-    const minY = 140;
-    const maxY = this.worldH - 140;
+    const isStoryStage = this.storyChapter === 1 || this.storyChapter === 2;
+    const minX = 330;
+    const maxX = isStoryStage ? (this.worldW - 140) : (this.bossGateX - 110);
+    const minY = 135;
+    const maxY = this.worldH - 135;
 
     // Scenic cover obstacles neatly distributed on a staggered grid
-    const obsCols = this.diff.key === 'hard' ? 5 : this.diff.key === 'medium' ? 4 : 3;
+    const obsCols = this.diff.key === 'hard' ? 4 : 3;
     const obsRows = this.diff.key === 'hard' ? 4 : 3;
     for (let c = 0; c < obsCols; c++) {
       for (let r = 0; r < obsRows; r++) {
-        const x = minX + ((c + 0.5) / obsCols) * (maxX - minX) + (r % 2 === 0 ? -38 : 38);
+        const x = minX + ((c + 0.5) / obsCols) * (maxX - minX) + (r % 2 === 0 ? -36 : 36);
         const y = minY + ((r + 0.5) / obsRows) * (maxY - minY);
-        // Keep central main road open
-        if (Math.abs(y - this.worldH / 2) < 115) continue;
+        if (Math.abs(y - this.worldH / 2) < 110) continue;
         this.obstacles.push({ x, y, r: 34, kind: propKind });
       }
     }
 
-    // Well-spaced Objective Crates (6 Easy, 15 Medium, 22 Hard!)
-    const targetCrates = this.diff.crates;
-    const cols = targetCrates <= 6 ? 3 : targetCrates <= 15 ? 5 : 6;
+    // Exact crate split across Story Day 1 + Day 2: Easy 3+3=6, Medium 7+8=15, Hard 10+12=22!
+    let targetCrates = this.diff.crates;
+    if (this.storyChapter === 1) {
+      targetCrates = Math.floor(this.diff.crates / 2);
+    } else if (this.storyChapter === 2) {
+      targetCrates = Math.ceil(this.diff.crates / 2);
+    }
+
+    const cols = targetCrates <= 4 ? 2 : targetCrates <= 8 ? 3 : targetCrates <= 15 ? 4 : 6;
     const rows = Math.ceil(targetCrates / cols);
     let created = 0;
     for (let r = 0; r < rows && created < targetCrates; r++) {
       const remaining = targetCrates - created;
       const inThisRow = Math.min(cols, remaining);
       for (let c = 0; c < inThisRow; c++) {
-        let cx = minX + ((c + 0.5) / inThisRow) * (maxX - minX) + ((r % 2) ? 28 : -28);
+        let cx = minX + ((c + 0.5) / inThisRow) * (maxX - minX) + ((r % 2) ? 26 : -26);
         let cy = minY + ((r + 0.5) / rows) * (maxY - minY);
 
-        // Nudge off any obstacle if too close
         for (const ob of this.obstacles) {
           const d = Math.hypot(cx - ob.x, cy - ob.y);
           if (d < 85) {
-            cy += cy < this.worldH / 2 ? -60 : 60;
+            cy += cy < this.worldH / 2 ? -58 : 58;
           }
         }
         cx = clamp(cx, minX, maxX);
@@ -378,43 +498,52 @@ export class FoodlandGame {
       }
     }
 
-    // Kingdom Guards defending the crates (scaled by difficulty!)
+    // Kingdom Guards defending the crates (scaled cleanly for Chapter 1 vs Chapter 2!)
     const kinds = isHealthy ? ['pizza', 'burger', 'fries'] : ['carrot', 'broccoli', 'apple'];
-    for (let i = 0; i < this.diff.guardCount; i++) {
+    const guardCount = this.storyChapter === 1
+      ? Math.max(4, Math.floor(this.diff.guardCount * 0.5))
+      : this.storyChapter === 2
+        ? Math.max(5, Math.ceil(this.diff.guardCount * 0.65))
+        : this.diff.guardCount;
+
+    for (let i = 0; i < guardCount; i++) {
       const crate = this.crates[i % this.crates.length];
       const ang = (i * 2.39996) % (Math.PI * 2);
-      const gx = clamp(crate.x + Math.cos(ang) * 95, 340, this.bossGateX - 70);
+      const gx = clamp(crate.x + Math.cos(ang) * 95, 320, maxX + 30);
       const gy = clamp(crate.y + Math.sin(ang) * 95, 110, this.worldH - 110);
       this._spawnEnemy(gx, gy, kinds[i % kinds.length], 'enemies');
     }
 
-    // 2-Phase Kingdom Boss (NO MECH — fights on foot! Scales cleanly for 1–4 players)
-    const extraPlayers = Math.max(0, this.playerCount - 2);
-    const bossHp = this.playerMode === 'coop'
-      ? this.diff.bossHpCoop + extraPlayers * 6
-      : this.diff.bossHpSolo;
-    this.boss = {
-      x: this.worldW - 210,
-      y: this.worldH / 2,
-      r: 35,
-      hp: bossHp,
-      maxHp: bossHp,
-      facing: -1,
-      walk: 0,
-      hitFlash: 0,
-      attackTimer: 1.2,
-      telegraphTimer: 0,
-      pendingDashVx: 0,
-      pendingDashVy: 0,
-      dashTimer: 0,
-      dashVx: 0,
-      dashVy: 0,
-      dashComboLeft: 0,
-      enraged: false,
-      minionCooldown: 7.0,
-      alive: true,
-      name: isHealthy ? 'Soda Can Junk King' : 'Carrot King',
-    };
+    // Standard campaign (Co-Op) includes the Boss right behind the East Gate;
+    // Story Mode Chapters 1 & 2 transition into Day 2 / Day 3 cutscenes instead!
+    if (!isStoryStage) {
+      const extraPlayers = Math.max(0, this.playerCount - 2);
+      const bossHp = this.playerMode === 'coop'
+        ? this.diff.bossHpCoop + extraPlayers * 6
+        : this.diff.bossHpSolo;
+      this.boss = {
+        x: this.worldW - 210,
+        y: this.worldH / 2,
+        r: 35,
+        hp: bossHp,
+        maxHp: bossHp,
+        facing: -1,
+        walk: 0,
+        hitFlash: 0,
+        attackTimer: 1.2,
+        telegraphTimer: 0,
+        pendingDashVx: 0,
+        pendingDashVy: 0,
+        dashTimer: 0,
+        dashVx: 0,
+        dashVy: 0,
+        dashComboLeft: 0,
+        enraged: false,
+        minionCooldown: 7.0,
+        alive: true,
+        name: isHealthy ? 'Soda Can Junk King' : 'Carrot King',
+      };
+    }
   }
 
   _buildVSArena() {
@@ -508,15 +637,16 @@ export class FoodlandGame {
       const label2 = this.playerCount >= 3 ? 'Junk' : 'P2';
       return `${label1} ${this.vsScores.p1} - ${this.vsScores.p2} ${label2} (First to ${this.vsKoGoal} KOs)`;
     }
+    const chPrefix = this.storyChapter ? `Day ${this.storyChapter}/3 • ` : '';
     if (!this.bossUnlocked) {
       return this.side === 'healthy'
-        ? `Weapons Smashed: ${this.destroyedCrates} / ${this.crates.length}`
-        : `Supplies Taken: ${this.destroyedCrates} / ${this.crates.length}`;
+        ? `${chPrefix}Weapons: ${this.destroyedCrates} / ${this.crates.length}`
+        : `${chPrefix}Supplies: ${this.destroyedCrates} / ${this.crates.length}`;
     }
     const rageTag = this.boss.enraged ? ' [RAGE!]' : '';
     return this.side === 'healthy'
-      ? `Soda Can King${rageTag}: ${Math.max(0, this.boss.hp)}/${this.boss.maxHp} HP`
-      : `Carrot King${rageTag}: ${Math.max(0, this.boss.hp)}/${this.boss.maxHp} HP`;
+      ? `${chPrefix}Soda Can King${rageTag}: ${Math.max(0, this.boss.hp)}/${this.boss.maxHp} HP`
+      : `${chPrefix}Carrot King${rageTag}: ${Math.max(0, this.boss.hp)}/${this.boss.maxHp} HP`;
   }
 
   addPopup(x, y, text, color = '#ffd84d') {
@@ -641,15 +771,47 @@ export class FoodlandGame {
         this.pickups.push({ x: c.x, y: c.y, r: 14, kind: 'heart', life: 16 });
       }
 
-      if (this.remainingCrates === 0 && !this.bossUnlocked) {
-        this.bossUnlocked = true;
-        sfx.bossGate();
-        this.bannerText = this.side === 'healthy'
-          ? 'GATE OPEN! Soda Can Junk King awaits to the EAST!'
-          : 'GATE OPEN! Crowned Carrot King awaits to the EAST!';
-        this.bannerTimer = 4.6;
-      } else if (this.destroyedCrates % this.diff.alarmEvery === 0) {
-        this._spawnAlarmWave();
+      if (this.remainingCrates === 0) {
+        if (this.storyChapter === 1 || this.storyChapter === 2) {
+          this._finish({ won: true, chapterClear: true });
+          return;
+        }
+        if (!this.bossUnlocked) {
+          this.bossUnlocked = true;
+          sfx.bossGate();
+          this.bannerText = this.side === 'healthy'
+            ? 'GATE OPEN! Soda Can Junk King awaits to the EAST!'
+            : 'GATE OPEN! Crowned Carrot King awaits to the EAST!';
+          this.bannerTimer = 4.6;
+        }
+      } else {
+        // Story Mode live comic radio reactions!
+        if (this.storyChapter && !this._storyMilestones.firstCrate) {
+          this._storyMilestones.firstCrate = true;
+          const isHealthy = this.side === 'healthy';
+          this.showStoryLine(
+            isHealthy ? 'sodaKing' : 'apple',
+            isHealthy ? 'Soda Can King' : 'Apple Guard',
+            isHealthy
+              ? `Hey! Who's smashing my weapons?! Guards — stop ${this.players[0].charName}!`
+              : `Alert! ${this.players[0].charName} is taking our supplies! Stop them!`,
+            4.2
+          );
+        } else if (this.storyChapter && !this._storyMilestones.halfCrates && this.destroyedCrates >= Math.ceil(this.crates.length / 2)) {
+          this._storyMilestones.halfCrates = true;
+          const isHealthy = this.side === 'healthy';
+          this.showStoryLine(
+            isHealthy ? 'carrotKing' : 'sodaKing',
+            isHealthy ? 'Carrot King' : 'Soda Can King',
+            isHealthy
+              ? `Halfway there, ${this.players[0].charName}! Only ${this.remainingCrates} crates left!`
+              : `Yes! Keep pushing, ${this.players[0].charName} — only ${this.remainingCrates} crates left!`,
+            4.2
+          );
+        }
+        if (this.destroyedCrates % this.diff.alarmEvery === 0) {
+          this._spawnAlarmWave();
+        }
       }
     } else {
       sfx.hit();
@@ -691,6 +853,14 @@ export class FoodlandGame {
       this.bannerText = `${b.name.toUpperCase()} ENTERS ROYAL RAGE!`;
       this.bannerTimer = 3.5;
       this.addPopup(b.x, b.y - 54, 'ROYAL RAGE!', '#ef4444');
+      this.showStoryLine(
+        this.side === 'healthy' ? 'sodaKing' : 'carrotKing',
+        b.name,
+        this.side === 'healthy'
+          ? 'ENOUGH! Feel the full fizz of ROYAL RAGE!!'
+          : 'I will never surrender Foodland — ROYAL RAGE!!',
+        4.4
+      );
       if (!this.reducedMotion) this.shake = 10;
       this._spawnBossMinions(this.diff.key === 'easy' ? 1 : 2);
     }
@@ -745,6 +915,17 @@ export class FoodlandGame {
     p.x = clamp(p.x + Math.cos(a) * 26, 48, this.worldW - 48);
     p.y = clamp(p.y + Math.sin(a) * 26, 48, this.worldH - 48);
 
+    if (this.storyChapter && p.hp <= 2 && p.hp > 0 && !this._storyMilestones.lowHp) {
+      this._storyMilestones.lowHp = true;
+      const isHealthy = this.side === 'healthy';
+      this.showStoryLine(
+        isHealthy ? 'carrotKing' : 'sodaKing',
+        isHealthy ? 'Carrot King' : 'Soda Can King',
+        `Hang in there, ${p.charName}! Use your Shield to reflect shots and grab hearts from crates!`,
+        4.5
+      );
+    }
+
     if (p.hp <= 0) {
       if (this.playerMode === 'vs') {
         const scorerKey = p.team === 'p1' ? 'p2' : 'p1';
@@ -784,6 +965,8 @@ export class FoodlandGame {
 
     this.onEnd({
       won: extra.won,
+      chapterClear: Boolean(extra.chapterClear),
+      storyChapter: this.storyChapter,
       vsWinner: extra.vsWinner || null,
       vsScores: { ...this.vsScores },
       playerMode: this.playerMode,
@@ -800,7 +983,7 @@ export class FoodlandGame {
     ent.x = clamp(ent.x, 48, this.worldW - 48);
     ent.y = clamp(ent.y, 48, this.worldH - 48);
 
-    if (this.playerMode !== 'vs' && !this.bossUnlocked && isPlayer && ent.x > this.bossGateX - 18) {
+    if (this.playerMode !== 'vs' && !this.storyChapter && !this.bossUnlocked && isPlayer && ent.x > this.bossGateX - 18) {
       ent.x = this.bossGateX - 18;
     }
 
@@ -838,6 +1021,10 @@ export class FoodlandGame {
     this.time += dt;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 26);
     if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - dt);
+    if (this.storyDialogue) {
+      this.storyDialogue.timer -= dt;
+      if (this.storyDialogue.timer <= 0) this.storyDialogue = null;
+    }
 
     // Track mouse screen coordinates for comic crosshair
     if (inputs[0]?.hasPointerAim) {
@@ -1921,8 +2108,13 @@ export class FoodlandGame {
       drawCrosshair(ctx, this.mouseScreen.x, this.mouseScreen.y, '#ffd84d');
     }
 
-    // Screen-space announcement banner
-    if (this.bannerTimer > 0) {
+    // Screen-space live comic radio dialogue box for 1-Player Story Mode!
+    if (this.storyDialogue && !this.ended) {
+      this._renderStoryDialogue(ctx, viewW, viewH);
+    }
+
+    // Screen-space announcement banner (skip if story dialogue is active so they never overlap)
+    if (this.bannerTimer > 0 && !this.storyDialogue) {
       ctx.save();
       const isNarrow = viewW < 640;
       const bw = Math.min(viewW - 28, 600);
@@ -1944,8 +2136,120 @@ export class FoodlandGame {
     }
   }
 
+  _renderStoryDialogue(ctx, viewW, viewH) {
+    const dlg = this.storyDialogue;
+    const isNarrow = viewW < 640;
+    const bw = Math.min(viewW - 24, 590);
+    const bh = isNarrow ? 72 : 76;
+    const bx = (viewW - bw) / 2;
+    const by = isNarrow ? 104 : 68;
+
+    ctx.save();
+    // Comic drop shadow
+    ctx.fillStyle = INK;
+    drawRoundedRect(ctx, bx + 4, by + 4, bw, bh, 16);
+    ctx.fill();
+
+    // Paper card
+    ctx.fillStyle = '#fffdf5';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.5;
+    drawRoundedRect(ctx, bx, by, bw, bh, 16);
+    ctx.fill();
+    ctx.stroke();
+
+    // Portrait frame on left
+    const prSize = bh - 16;
+    ctx.fillStyle = dlg.speaker === 'sodaKing' ? '#fee2e2' : '#dcfce7';
+    drawRoundedRect(ctx, bx + 10, by + 8, prSize, prSize, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(bx + 10, by + 8, prSize, prSize, 12);
+    ctx.clip();
+    const px = bx + 10 + prSize / 2;
+    const py = by + 8 + prSize * 0.62;
+    const ps = prSize / 82;
+    if (dlg.speaker === 'carrotKing') {
+      drawCarrot(ctx, px, py, { scale: ps, isKing: true, facing: 1 });
+    } else if (dlg.speaker === 'sodaKing') {
+      drawSodaKing(ctx, px, py, { scale: ps * 0.9, expression: 'angry', facing: 1 });
+    } else if (dlg.speaker === 'apple') {
+      drawApple(ctx, px, py, { scale: ps, facing: 1, hasPistol: true });
+    } else {
+      drawCharacterAvatar(ctx, dlg.speaker, px, py, { scale: ps, facing: 1, time: this.time });
+    }
+    ctx.restore();
+
+    // Speaker name tag
+    const tx = bx + 18 + prSize;
+    ctx.fillStyle = '#ffd84d';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.font = `900 ${isNarrow ? 11 : 12}px "Trebuchet MS", sans-serif`;
+    const tagW = Math.min(ctx.measureText(dlg.title).width + 16, bw - prSize - 32);
+    drawRoundedRect(ctx, tx, by + 8, tagW, 20, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = INK;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(dlg.title, tx + 8, by + 18.5);
+
+    // Wrapped comic dialogue line
+    ctx.font = `700 ${isNarrow ? 12 : 14}px "Trebuchet MS", sans-serif`;
+    const maxW = bw - prSize - 32;
+    const words = dlg.text.split(' ');
+    const lines = [];
+    let line = '';
+    for (const word of words) {
+      const test = line ? `${line} ${word}` : word;
+      if (ctx.measureText(test).width > maxW && line) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = test;
+      }
+    }
+    if (line) lines.push(line);
+    lines.slice(0, 2).forEach((ln, idx) => {
+      ctx.fillText(ln, tx + 2, by + 40 + idx * (isNarrow ? 14 : 16));
+    });
+
+    ctx.restore();
+  }
+
   _renderCampaignGround(ctx) {
     const isHealthy = this.side === 'healthy';
+    if (this.storyChapter === 3) {
+      // Royal Throne Yard Duel Arena!
+      ctx.fillStyle = isHealthy ? '#7f1d1d' : '#166534';
+      ctx.fillRect(0, 0, this.worldW, this.worldH);
+      ctx.fillStyle = isHealthy ? '#991b1b' : '#15803d';
+      for (let gx = 0; gx < this.worldW; gx += 110) {
+        for (let gy = 0; gy < this.worldH; gy += 110) {
+          if (((gx + gy) / 110) % 2 === 0) {
+            ctx.globalAlpha = 0.25;
+            ctx.fillRect(gx, gy, 110, 110);
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+      // Royal center carpet
+      ctx.fillStyle = isHealthy ? '#f97316' : '#facc15';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 4;
+      ctx.fillRect(40, this.worldH / 2 - 75, this.worldW - 80, 150);
+      ctx.strokeRect(40, this.worldH / 2 - 75, this.worldW - 80, 150);
+      ctx.strokeStyle = '#ffd84d';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(24, 24, this.worldW - 48, this.worldH - 48);
+      return;
+    }
+
     ctx.fillStyle = isHealthy ? '#d97706' : '#4ade80';
     ctx.fillRect(0, 0, this.worldW, this.worldH);
 
@@ -1971,32 +2275,34 @@ export class FoodlandGame {
     ctx.lineTo(this.worldW, this.worldH / 2 + 72);
     ctx.stroke();
 
-    // Throne Yard Arena
-    ctx.fillStyle = isHealthy ? '#7f1d1d' : '#166534';
-    ctx.fillRect(this.bossGateX, 40, this.worldW - this.bossGateX - 40, this.worldH - 80);
-    ctx.strokeStyle = '#ffd84d';
-    ctx.lineWidth = 5;
-    ctx.strokeRect(this.bossGateX, 40, this.worldW - this.bossGateX - 40, this.worldH - 80);
+    // Only draw the East Throne Yard Gate in non-story Co-Op campaign
+    if (!this.storyChapter) {
+      ctx.fillStyle = isHealthy ? '#7f1d1d' : '#166534';
+      ctx.fillRect(this.bossGateX, 40, this.worldW - this.bossGateX - 40, this.worldH - 80);
+      ctx.strokeStyle = '#ffd84d';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(this.bossGateX, 40, this.worldW - this.bossGateX - 40, this.worldH - 80);
 
-    if (!this.bossUnlocked) {
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.72)';
-      ctx.fillRect(this.bossGateX - 4, 40, 16, this.worldH - 80);
-      ctx.fillStyle = '#fffdf5';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 3;
-      drawRoundedRect(ctx, this.bossGateX - 105, this.worldH / 2 - 28, 210, 56, 12);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = INK;
-      ctx.font = '900 13.5px "Trebuchet MS", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        isHealthy ? `SMASH ALL ${this.crates.length} WEAPONS` : `CAPTURE ALL ${this.crates.length} SUPPLIES`,
-        this.bossGateX,
-        this.worldH / 2 - 8
-      );
-      ctx.fillText('TO UNLOCK BOSS GATE!', this.bossGateX, this.worldH / 2 + 12);
+      if (!this.bossUnlocked) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.72)';
+        ctx.fillRect(this.bossGateX - 4, 40, 16, this.worldH - 80);
+        ctx.fillStyle = '#fffdf5';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3;
+        drawRoundedRect(ctx, this.bossGateX - 105, this.worldH / 2 - 28, 210, 56, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = INK;
+        ctx.font = '900 13.5px "Trebuchet MS", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          isHealthy ? `SMASH ALL ${this.crates.length} WEAPONS` : `CAPTURE ALL ${this.crates.length} SUPPLIES`,
+          this.bossGateX,
+          this.worldH / 2 - 8
+        );
+        ctx.fillText('TO UNLOCK BOSS GATE!', this.bossGateX, this.worldH / 2 + 12);
+      }
     }
 
     ctx.strokeStyle = INK;

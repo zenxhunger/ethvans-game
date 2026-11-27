@@ -620,10 +620,335 @@ const JUNK_PANELS = [
   },
 ];
 
+const STORY_DAY2_PANELS = {
+  healthy: [
+    {
+      caption: 'DAY 2 — Deeper Into the Junk Fortress!',
+      draw(ctx, w, h, t, cast) {
+        drawThroneRoom(ctx, w, h, 'healthy');
+        const heroes = cast?.heroes?.length ? cast.heroes : [{ id: 'carrot', name: 'Agent Carrot' }];
+        const heroName = formatHeroNames(cast);
+
+        drawCarrot(ctx, w * 0.25, h * 0.74, { scale: 1.85, isKing: true, facing: 1, expression: 'shout' });
+        drawApple(ctx, w * 0.44, h * 0.79, { scale: 1.4, facing: 1, expression: 'happy', hasPistol: true });
+        drawCutsceneSquad(ctx, w * 0.74, h * 0.77, heroes, 'healthy', 1.65, {
+          facing: -1,
+          walk: Math.sin(t * 3) * 0.25,
+          time: t,
+          shielding: true,
+        });
+
+        drawSpeechBubble(
+          ctx,
+          w * 0.05,
+          78,
+          445,
+          102,
+          w * 0.25,
+          h * 0.49,
+          `Amazing work on Day 1, ${heroName}! Now sneak into the Grease Armory and smash the rest of their weapons!`,
+          { bg: '#fef08a', bold: true }
+        );
+        drawSpeechBubble(
+          ctx,
+          w * 0.56,
+          132,
+          340,
+          82,
+          w * 0.74,
+          h * 0.58,
+          'Full health restored! Ready for Day 2, Your Majesty!',
+          { bg: '#dcfce7' }
+        );
+      },
+    },
+  ],
+  junk: [
+    {
+      caption: 'DAY 2 — The March on Veggie Plaza!',
+      draw(ctx, w, h, t, cast) {
+        drawJunkScenery(ctx, w, h, t);
+        const heroes = cast?.heroes?.length ? cast.heroes : [{ id: 'pizza', name: 'Captain Pizza' }];
+        const heroName = formatHeroNames(cast);
+        const hop = Math.abs(Math.sin(t * 5)) * 10;
+
+        // Citizens cheering now that first supplies arrived!
+        drawBurger(ctx, w * 0.16, h * 0.80 - hop, { scale: 1.2, facing: 1 });
+        drawFries(ctx, w * 0.29, h * 0.80 - hop * 0.7, { scale: 1.2 });
+        drawSodaKing(ctx, w * 0.48, h * 0.73, { scale: 1.85, expression: 'stern', facing: 1 });
+        drawCutsceneSquad(ctx, w * 0.77, h * 0.77, heroes, 'junk', 1.65, {
+          facing: -1,
+          walk: t * 0.8,
+          time: t,
+          shielding: true,
+        });
+
+        drawSpeechBubble(
+          ctx,
+          w * 0.16,
+          80,
+          560,
+          102,
+          w * 0.48,
+          h * 0.48,
+          `The first food arrived and our people are cheering! ${heroName} — push into Veggie Plaza for the rest!`,
+          { bg: '#fed7aa', bold: true }
+        );
+      },
+    },
+  ],
+};
+
+const STORY_DAY3_PANELS = {
+  healthy: [
+    {
+      caption: 'DAY 3 — FACE TO FACE WITH THE JUNK KING!',
+      draw(ctx, w, h, t, cast) {
+        drawThroneRoom(ctx, w, h, 'junk');
+        const heroes = cast?.heroes?.length ? cast.heroes : [{ id: 'carrot', name: 'Agent Carrot' }];
+        const heroName = formatHeroNames(cast);
+
+        drawCutsceneSquad(ctx, w * 0.28, h * 0.77, heroes, 'healthy', 1.72, {
+          facing: 1,
+          walk: Math.sin(t * 4) * 0.2,
+          time: t,
+          shielding: true,
+        });
+        drawSodaKing(ctx, w * 0.72, h * 0.72 + Math.sin(t * 6) * 3, {
+          scale: 2.15,
+          expression: 'angry',
+          facing: -1,
+        });
+
+        drawSpeechBubble(
+          ctx,
+          w * 0.44,
+          76,
+          470,
+          104,
+          w * 0.72,
+          h * 0.45,
+          `YOU SMASHED ALL MY WEAPONS, ${heroName.toUpperCase()}?! Fine — the Soda Can King will stop you himself!`,
+          { bg: '#fde047', bold: true }
+        );
+        drawSpeechBubble(
+          ctx,
+          w * 0.05,
+          168,
+          310,
+          78,
+          w * 0.28,
+          h * 0.58,
+          'Bring it on! Foodland belongs to everyone!',
+          { bg: '#dcfce7', bold: true }
+        );
+      },
+    },
+  ],
+  junk: [
+    {
+      caption: 'DAY 3 — SHOWDOWN AT CARROT PALACE!',
+      draw(ctx, w, h, t, cast) {
+        drawThroneRoom(ctx, w, h, 'healthy');
+        const heroes = cast?.heroes?.length ? cast.heroes : [{ id: 'pizza', name: 'Captain Pizza' }];
+        const heroName = formatHeroNames(cast);
+
+        drawCutsceneSquad(ctx, w * 0.28, h * 0.77, heroes, 'junk', 1.72, {
+          facing: 1,
+          walk: Math.sin(t * 4) * 0.2,
+          time: t,
+          shielding: true,
+        });
+        drawCarrot(ctx, w * 0.72, h * 0.72 + Math.sin(t * 6) * 3, {
+          scale: 2.1,
+          isKing: true,
+          facing: -1,
+          hasSword: true,
+          expression: 'shout',
+        });
+
+        drawSpeechBubble(
+          ctx,
+          w * 0.44,
+          76,
+          465,
+          102,
+          w * 0.72,
+          h * 0.45,
+          `HALT, ${heroName.toUpperCase()}! Not one more supply crate! Face the Carrot King!`,
+          { bg: '#fef08a', bold: true }
+        );
+        drawSpeechBubble(
+          ctx,
+          w * 0.05,
+          168,
+          320,
+          78,
+          w * 0.28,
+          h * 0.58,
+          'My French Fry Sword & Hot Dog Gun are ready!',
+          { bg: '#fed7aa', bold: true }
+        );
+      },
+    },
+  ],
+};
+
+const STORY_EPILOGUE_PANELS = {
+  healthy: [
+    {
+      caption: 'EPILOGUE — THE JUNK KING SURRENDERS!',
+      draw(ctx, w, h, t, cast) {
+        drawThroneRoom(ctx, w, h, 'junk');
+        const heroes = cast?.heroes?.length ? cast.heroes : [{ id: 'carrot', name: 'Agent Carrot' }];
+        const heroName = formatHeroNames(cast);
+
+        drawCutsceneSquad(ctx, w * 0.34, h * 0.76 - Math.abs(Math.sin(t * 5)) * 8, heroes, 'healthy', 1.85, {
+          facing: 1,
+          walk: t,
+          time: t,
+          shielding: false,
+        });
+
+        // Defeated Soda Can King waving a white flag!
+        drawSodaKing(ctx, w * 0.71, h * 0.76, { scale: 1.8, expression: 'stern', facing: -1 });
+        ctx.save();
+        ctx.translate(w * 0.62, h * 0.68);
+        ctx.rotate(Math.sin(t * 5) * 0.2);
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath(); ctx.moveTo(0, 26); ctx.lineTo(0, -28); ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, -28, 42, 24);
+        ctx.strokeRect(0, -28, 42, 24);
+        ctx.restore();
+
+        drawSpeechBubble(
+          ctx,
+          w * 0.45,
+          82,
+          440,
+          92,
+          w * 0.71,
+          h * 0.50,
+          `Okay, okay, ${heroName}! You win! We call off the attack — let's share Foodland in peace!`,
+          { bg: '#fff0e6', bold: true }
+        );
+      },
+    },
+    {
+      caption: 'THE END — HERO OF FOODLAND!',
+      draw(ctx, w, h, t, cast) {
+        drawHealthyScenery(ctx, w, h, t);
+        const heroes = cast?.heroes?.length ? cast.heroes : [{ id: 'carrot', name: 'Agent Carrot' }];
+        const heroName = formatHeroNames(cast);
+        const cheer = Math.abs(Math.sin(t * 5.5)) * 12;
+
+        drawCarrot(ctx, w * 0.25, h * 0.75, { scale: 1.75, isKing: true, facing: 1 });
+        drawApple(ctx, w * 0.12, h * 0.80 - cheer * 0.6, { scale: 1.25, facing: 1, expression: 'happy' });
+        drawBanana(ctx, w * 0.86, h * 0.79 - cheer * 0.7, { scale: 1.3, facing: -1 });
+        drawBroccoliChar(ctx, w * 0.74, h * 0.81 - cheer * 0.5, { scale: 1.15, facing: -1 });
+
+        drawCutsceneSquad(ctx, w * 0.50, h * 0.75 - cheer, heroes, 'healthy', 1.9, {
+          facing: 1,
+          walk: t,
+          time: t,
+          shielding: false,
+        });
+
+        drawSpeechBubble(
+          ctx,
+          w * 0.16,
+          84,
+          620,
+          94,
+          w * 0.25,
+          h * 0.52,
+          `Three cheers for ${heroName}! The Broccoli Trees and the Healthy Kingdom are safe forever!`,
+          { bg: '#fef08a', fontSize: 19, bold: true }
+        );
+      },
+    },
+  ],
+  junk: [
+    {
+      caption: 'EPILOGUE — SUPPLIES ARRIVE HOME!',
+      draw(ctx, w, h, t, cast) {
+        drawJunkScenery(ctx, w, h, t);
+        const heroes = cast?.heroes?.length ? cast.heroes : [{ id: 'pizza', name: 'Captain Pizza' }];
+        const heroName = formatHeroNames(cast);
+        const cheer = Math.abs(Math.sin(t * 5.5)) * 11;
+
+        // Happy cheering junk citizens — no more tears!
+        drawBurger(ctx, w * 0.18, h * 0.80 - cheer, { scale: 1.35, facing: 1 });
+        drawFries(ctx, w * 0.32, h * 0.79 - cheer * 0.8, { scale: 1.35 });
+        drawPizza(ctx, w * 0.82, h * 0.79 - cheer * 0.9, { scale: 1.35, facing: -1 });
+
+        drawCutsceneSquad(ctx, w * 0.56, h * 0.76 - cheer * 0.6, heroes, 'junk', 1.8, {
+          facing: -1,
+          walk: t,
+          time: t,
+          shielding: false,
+        });
+
+        drawSpeechBubble(
+          ctx,
+          w * 0.16,
+          84,
+          600,
+          92,
+          w * 0.56,
+          h * 0.54,
+          `HOORAY FOR ${heroName.toUpperCase()}! No more crying — we have food and supplies for everyone!`,
+          { bg: '#dcfce7', fontSize: 19, bold: true }
+        );
+      },
+    },
+    {
+      caption: 'THE END — CHAMPION OF THE JUNK KINGDOM!',
+      draw(ctx, w, h, t, cast) {
+        drawThroneRoom(ctx, w, h, 'junk');
+        const heroes = cast?.heroes?.length ? cast.heroes : [{ id: 'pizza', name: 'Captain Pizza' }];
+        const heroName = formatHeroNames(cast);
+        const cheer = Math.abs(Math.sin(t * 5)) * 9;
+
+        drawSodaKing(ctx, w * 0.34, h * 0.72, { scale: 2.0, expression: 'stern', facing: 1 });
+        drawCutsceneSquad(ctx, w * 0.68, h * 0.75 - cheer, heroes, 'junk', 1.85, {
+          facing: -1,
+          walk: t,
+          time: t,
+          shielding: false,
+        });
+
+        drawSpeechBubble(
+          ctx,
+          w * 0.10,
+          80,
+          620,
+          96,
+          w * 0.34,
+          h * 0.45,
+          `Our kingdom is saved! ${heroName}, you are forever the greatest champion of the Junk Side!`,
+          { bg: '#fde047', fontSize: 19, bold: true }
+        );
+      },
+    },
+  ],
+};
+
 export class CutscenePlayer {
-  constructor(side, onComplete, onPanelChange = () => {}, heroes = []) {
+  constructor(side, onComplete, onPanelChange = () => {}, heroes = [], deck = 'intro') {
     this.side = side;
-    this.panels = side === 'healthy' ? HEALTHY_PANELS : JUNK_PANELS;
+    this.deck = deck;
+    if (deck === 'day2') {
+      this.panels = STORY_DAY2_PANELS[side] || STORY_DAY2_PANELS.healthy;
+    } else if (deck === 'day3') {
+      this.panels = STORY_DAY3_PANELS[side] || STORY_DAY3_PANELS.healthy;
+    } else if (deck === 'epilogue') {
+      this.panels = STORY_EPILOGUE_PANELS[side] || STORY_EPILOGUE_PANELS.healthy;
+    } else {
+      this.panels = side === 'healthy' ? HEALTHY_PANELS : JUNK_PANELS;
+    }
     this.cast = { side, heroes };
     this.index = 0;
     this.panelTime = 0;
@@ -634,8 +959,7 @@ export class CutscenePlayer {
   }
 
   get currentDuration() {
-    // Give the Pizza-zap panel slightly longer so both halves of the gag play out cleanly
-    if (this.side === 'healthy' && this.index === 1) return 5.8;
+    if (this.deck === 'intro' && this.side === 'healthy' && this.index === 1) return 5.8;
     return 4.8;
   }
 
