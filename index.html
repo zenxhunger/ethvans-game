@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Junk Food VS Healthy Stuff — Foodland</title>
-  <link rel="stylesheet" href="styles.css?v=18" />
+  <link rel="stylesheet" href="styles.css?v=19" />
 </head>
 <body>
   <main id="app" class="app-shell">
@@ -199,21 +199,15 @@
     </form>
   </dialog>
 
-  <!-- Native modal dialog for Foodland Shop (Upgrades saved per player P1-P4!) -->
+  <!-- Native modal dialog for Foodland Shop (Unified account upgrades for P1–P4!) -->
   <dialog id="shopDialog" class="comic-dialog comic-dialog--wide" closedby="any" aria-labelledby="shopDialogTitle">
     <div class="closet-header">
       <h1 id="shopDialogTitle" class="dialog-title">Foodland Shop</h1>
       <div class="shop-header-right">
         <div class="shop-coin-pill" id="shopCoinBalance">🪙 0 Coins</div>
-        <div class="closet-player-tabs" role="group" aria-label="Select player shop profile">
-          <button type="button" class="mode-pill is-selected" data-shop-player="1">P1</button>
-          <button type="button" class="mode-pill" data-shop-player="2">P2</button>
-          <button type="button" class="mode-pill" data-shop-player="3">P3</button>
-          <button type="button" class="mode-pill" data-shop-player="4">P4</button>
-        </div>
       </div>
     </div>
-    <p class="closet-subtitle" id="shopSubtitle">Win battles to earn coins! Upgrades stay saved on each player (P1–P4) for future games.</p>
+    <p class="closet-subtitle" id="shopSubtitle">Win battles as P1, P2, P3, or P4 to earn coins! All your upgrades stay saved in your account.</p>
 
     <div class="shop-grid" id="shopGrid"></div>
 
@@ -222,16 +216,10 @@
     </form>
   </dialog>
 
-  <!-- Native modal dialog for Foodland Accounts (Username + Password saved progress!) -->
+  <!-- Native modal dialog for Foodland Accounts (One account shared across P1–P4!) -->
   <dialog id="accountDialog" class="comic-dialog" closedby="any" aria-labelledby="accountDialogTitle">
     <div class="closet-header">
-      <h1 id="accountDialogTitle" class="dialog-title">Foodland Accounts</h1>
-      <div class="closet-player-tabs" role="group" aria-label="Select player slot for account">
-        <button type="button" class="mode-pill is-selected" data-account-player="1">P1</button>
-        <button type="button" class="mode-pill" data-account-player="2">P2</button>
-        <button type="button" class="mode-pill" data-account-player="3">P3</button>
-        <button type="button" class="mode-pill" data-account-player="4">P4</button>
-      </div>
+      <h1 id="accountDialogTitle" class="dialog-title">Foodland Account</h1>
     </div>
 
     <div class="dialog-body">
@@ -334,6 +322,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="src/main.js?v=18"></script>
+  <script type="module" src="src/main.js?v=19"></script>
 </body>
 </html>

@@ -329,10 +329,12 @@ export class AccountStore {
         }
       }
       if (raw?.activeSlots && typeof raw.activeSlots === 'object') {
+        let primary = null;
         for (const slot of ['p1', 'p2', 'p3', 'p4']) {
           const uKey = normalizeUsernameKey(raw.activeSlots[slot]);
-          this.activeSlots[slot] = uKey && this.users[uKey] ? uKey : null;
+          if (uKey && this.users[uKey] && !primary) primary = uKey;
         }
+        this.activeSlots = { p1: primary, p2: null, p3: null, p4: null };
       }
     } catch {
       // Ignore storage access errors
@@ -351,13 +353,13 @@ export class AccountStore {
     }
   }
 
-  getActiveAccount(slotNum) {
-    const uKey = this.activeSlots[`p${slotNum}`];
+  getActiveAccount(_slotNum = 1) {
+    const uKey = this.activeSlots.p1;
     return uKey && this.users[uKey] ? this.users[uKey] : null;
   }
 
-  getActiveKey(slotNum) {
-    return this.activeSlots[`p${slotNum}`] || null;
+  getActiveKey(_slotNum = 1) {
+    return this.activeSlots.p1 || null;
   }
 
   listUsernames() {
@@ -513,18 +515,12 @@ export class AccountStore {
     return { ok: true, account, pulledFromCloud };
   }
 
-  _assignToSlot(slotNum, userKey) {
-    const targetSlot = `p${slotNum}`;
-    for (const s of ['p1', 'p2', 'p3', 'p4']) {
-      if (this.activeSlots[s] === userKey && s !== targetSlot) {
-        this.activeSlots[s] = null;
-      }
-    }
-    this.activeSlots[targetSlot] = userKey;
+  _assignToSlot(_slotNum, userKey) {
+    this.activeSlots = { p1: userKey, p2: null, p3: null, p4: null };
   }
 
-  logout(slotNum) {
-    this.activeSlots[`p${slotNum}`] = null;
+  logout(_slotNum = 1) {
+    this.activeSlots = { p1: null, p2: null, p3: null, p4: null };
     this.save();
   }
 

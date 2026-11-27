@@ -1,9 +1,9 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=18';
-import { sfx } from './audio.js?v=18';
-import { CutscenePlayer } from './cutscenes.js?v=18';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=18';
-import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=18';
-import { AccountStore, makeEmptyUpgrades } from './accounts.js?v=18';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=19';
+import { sfx } from './audio.js?v=19';
+import { CutscenePlayer } from './cutscenes.js?v=19';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=19';
+import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=19';
+import { AccountStore, makeEmptyUpgrades } from './accounts.js?v=19';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -144,11 +144,10 @@ for (const dlg of [helpDialog, closetDialog, shopDialog, accountDialog, onlineDi
   });
 }
 
-// Account Store (Username + Password accounts with per-player slot login!)
+// Account Store (One unified Username + Password account shared across P1, P2, P3 & P4!)
 const accounts = new AccountStore();
-let accountEditingPlayer = 1;
 
-// Closet character selections for up to 4 players (Guest fallback + Account-backed!)
+// Closet character selections (mySavedCloset = your own hero picks used as P1 or whenever you join Online as P2–P4!)
 const STORAGE_KEY = 'foodland_closet_v2';
 const defaultClosetMap = () => ({
   p1: { healthy: 'carrot', junk: 'pizza' },
@@ -158,6 +157,7 @@ const defaultClosetMap = () => ({
 });
 const guestRosterChoices = defaultClosetMap();
 const rosterChoices = defaultClosetMap();
+let mySavedCloset = { healthy: 'carrot', junk: 'pizza' };
 let closetEditingPlayer = 1;
 
 try {
@@ -173,11 +173,19 @@ try {
 }
 
 function saveCloset() {
-  for (let i = 1; i <= 4; i++) {
-    const k = `p${i}`;
-    if (accounts.getActiveAccount(i)) {
-      accounts.syncSlotShopAndCloset(i, { closet: rosterChoices[k] });
-    } else {
+  if (net.isGuest) {
+    const myKey = `p${net.mySlot}`;
+    mySavedCloset = { ...rosterChoices[myKey] };
+  } else {
+    mySavedCloset = { ...rosterChoices.p1 };
+  }
+  if (accounts.getActiveAccount(1)) {
+    accounts.syncSlotShopAndCloset(1, { closet: mySavedCloset });
+  } else {
+    guestRosterChoices.p1 = { ...mySavedCloset };
+  }
+  if (!net.isOnline) {
+    for (const k of ['p2', 'p3', 'p4']) {
       guestRosterChoices[k] = { ...rosterChoices[k] };
     }
   }
@@ -262,14 +270,11 @@ document.getElementById('btnHomeCloset').addEventListener('click', () => {
   renderCloset();
 });
 
-// Foodland Shop: per-player coins & permanent upgrades (Guest fallback + Account-backed!)
+// Foodland Shop: ONE unified coin wallet & upgrades shared across P1, P2, P3 & P4!
 const SHOP_STORAGE_KEY = 'foodland_shop_v1';
 const makeDefaultShopProfile = () => ({ coins: 0, upgrades: makeEmptyUpgrades() });
 const guestShop = {
   p1: makeDefaultShopProfile(),
-  p2: makeDefaultShopProfile(),
-  p3: makeDefaultShopProfile(),
-  p4: makeDefaultShopProfile(),
 };
 const playerShop = {
   p1: makeDefaultShopProfile(),
@@ -278,61 +283,110 @@ const playerShop = {
   p4: makeDefaultShopProfile(),
 };
 const remoteShopUpgrades = {}; // Host-only map of online guest slot ('p2'..'p4') -> upgrades
-let shopEditingPlayer = 1;
 
 try {
   const savedShop = JSON.parse(localStorage.getItem(SHOP_STORAGE_KEY) || 'null');
-  for (const k of ['p1', 'p2', 'p3', 'p4']) {
-    if (savedShop?.[k]) {
-      const c = Number(savedShop[k].coins);
-      if (Number.isFinite(c) && c >= 0) guestShop[k].coins = Math.floor(c);
-      if (savedShop[k].upgrades) {
-        for (const u of SHOP_UPGRADES) {
-          const lvl = Number(savedShop[k].upgrades[u.id]);
-          if (Number.isFinite(lvl)) {
-            guestShop[k].upgrades[u.id] = Math.max(0, Math.min(u.costs.length, Math.floor(lvl)));
-          }
+  let migratedExtraCoins = 0;
+  let migratedUpgrades = makeEmptyUpgrades();
+  let hadLegacySlots = false;
+  if (savedShop?.p1) {
+    const c = Number(savedShop.p1.coins);
+    if (Number.isFinite(c) && c >= 0) guestShop.p1.coins = Math.floor(c);
+    if (savedShop.p1.upgrades) {
+      for (const u of SHOP_UPGRADES) {
+        const lvl = Number(savedShop.p1.upgrades[u.id]);
+        if (Number.isFinite(lvl)) {
+          guestShop.p1.upgrades[u.id] = Math.max(0, Math.min(u.costs.length, Math.floor(lvl)));
         }
       }
     }
+  }
+  // Automatically fold any previously-earned P2 / P3 / P4 coins & upgrades into your unified profile!
+  for (const k of ['p2', 'p3', 'p4']) {
+    if (!savedShop?.[k]) continue;
+    const c = Number(savedShop[k].coins);
+    if (Number.isFinite(c) && c > 0) {
+      migratedExtraCoins += Math.floor(c);
+      hadLegacySlots = true;
+    }
+    if (savedShop[k].upgrades) {
+      for (const u of SHOP_UPGRADES) {
+        const lvl = Number(savedShop[k].upgrades[u.id]);
+        if (Number.isFinite(lvl) && lvl > 0) {
+          migratedUpgrades[u.id] = Math.max(migratedUpgrades[u.id], Math.min(u.costs.length, Math.floor(lvl)));
+          hadLegacySlots = true;
+        }
+      }
+    }
+  }
+  if (hadLegacySlots) {
+    const signedAcc = accounts.getActiveAccount(1);
+    if (signedAcc) {
+      const mergedUpgrades = { ...makeEmptyUpgrades(), ...signedAcc.upgrades };
+      for (const u of SHOP_UPGRADES) {
+        mergedUpgrades[u.id] = Math.max(mergedUpgrades[u.id] || 0, migratedUpgrades[u.id] || 0);
+      }
+      accounts.syncSlotShopAndCloset(1, {
+        coins: signedAcc.coins + migratedExtraCoins,
+        upgrades: mergedUpgrades,
+      });
+    } else {
+      guestShop.p1.coins += migratedExtraCoins;
+      for (const u of SHOP_UPGRADES) {
+        guestShop.p1.upgrades[u.id] = Math.max(guestShop.p1.upgrades[u.id] || 0, migratedUpgrades[u.id] || 0);
+      }
+    }
+    localStorage.setItem(SHOP_STORAGE_KEY, JSON.stringify({ p1: guestShop.p1 }));
   }
 } catch {
   // Ignore storage access errors in restricted contexts
 }
 
+let net = null;
+
 function applyActiveProfilesToRuntime() {
-  for (let i = 1; i <= 4; i++) {
-    const k = `p${i}`;
-    const acc = accounts.getActiveAccount(i);
-    if (acc) {
-      playerShop[k] = { coins: acc.coins, upgrades: { ...makeEmptyUpgrades(), ...acc.upgrades } };
-      rosterChoices[k] = { ...acc.closet };
-    } else {
-      playerShop[k] = { coins: guestShop[k].coins, upgrades: { ...makeEmptyUpgrades(), ...guestShop[k].upgrades } };
-      rosterChoices[k] = { ...guestRosterChoices[k] };
+  const acc = accounts.getActiveAccount(1);
+  const unifiedCoins = acc ? acc.coins : guestShop.p1.coins;
+  const unifiedUpgrades = acc
+    ? { ...makeEmptyUpgrades(), ...acc.upgrades }
+    : { ...makeEmptyUpgrades(), ...guestShop.p1.upgrades };
+  mySavedCloset = acc ? { ...acc.closet } : { ...guestRosterChoices.p1 };
+
+  // P1, P2, P3, and P4 ALL share your unified coins & upgrades!
+  const sharedProfile = { coins: unifiedCoins, upgrades: unifiedUpgrades };
+  playerShop.p1 = sharedProfile;
+  playerShop.p2 = sharedProfile;
+  playerShop.p3 = sharedProfile;
+  playerShop.p4 = sharedProfile;
+
+  if (net?.isGuest) {
+    rosterChoices[`p${net.mySlot}`] = { ...mySavedCloset };
+  } else {
+    rosterChoices.p1 = { ...mySavedCloset };
+    if (!net?.isHost) {
+      for (const k of ['p2', 'p3', 'p4']) {
+        rosterChoices[k] = { ...guestRosterChoices[k] };
+      }
     }
   }
 }
 
 function saveShop() {
-  for (let i = 1; i <= 4; i++) {
-    const k = `p${i}`;
-    if (accounts.getActiveAccount(i)) {
-      accounts.syncSlotShopAndCloset(i, {
-        coins: playerShop[k].coins,
-        upgrades: playerShop[k].upgrades,
-      });
-    } else {
-      guestShop[k] = {
-        coins: playerShop[k].coins,
-        upgrades: { ...playerShop[k].upgrades },
-      };
+  if (accounts.getActiveAccount(1)) {
+    accounts.syncSlotShopAndCloset(1, {
+      coins: playerShop.p1.coins,
+      upgrades: playerShop.p1.upgrades,
+    });
+  } else {
+    guestShop.p1 = {
+      coins: playerShop.p1.coins,
+      upgrades: { ...playerShop.p1.upgrades },
+    };
+    try {
+      localStorage.setItem(SHOP_STORAGE_KEY, JSON.stringify({ p1: guestShop.p1 }));
+    } catch {
+      // Ignore storage quota / privacy mode errors
     }
-  }
-  try {
-    localStorage.setItem(SHOP_STORAGE_KEY, JSON.stringify(guestShop));
-  } catch {
-    // Ignore storage quota / privacy mode errors
   }
 }
 
@@ -343,40 +397,33 @@ function getActiveShopUpgrades() {
   for (const k of ['p1', 'p2', 'p3', 'p4']) {
     out[k] = (net.isHost && k !== 'p1' && remoteShopUpgrades[k])
       ? { ...remoteShopUpgrades[k] }
-      : { ...playerShop[k].upgrades };
+      : { ...playerShop.p1.upgrades };
   }
   return out;
 }
 
 function updateShopButtonBadge() {
-  const activeSlot = net.isGuest ? net.mySlot : 1;
-  const coins = playerShop[`p${activeSlot}`]?.coins || 0;
+  const coins = playerShop.p1?.coins || 0;
   btnHomeShop.textContent = `Shop (🪙 ${coins})`;
 }
 
-function awardCoinsToPlayer(slotNum, amount) {
+function awardCoinsToPlayer(_slotNum, amount) {
   if (!amount || amount <= 0) return 0;
-  const key = `p${slotNum}`;
-  if (!playerShop[key]) return 0;
-  const magnetLvl = playerShop[key].upgrades.magnet || 0;
+  const magnetLvl = playerShop.p1.upgrades.magnet || 0;
   const boosted = Math.round(amount * (1 + magnetLvl * 0.25));
-  playerShop[key].coins += boosted;
+  playerShop.p1.coins += boosted;
   saveShop();
   updateShopButtonBadge();
   return boosted;
 }
 
 function renderShop() {
-  shopPlayerTabs.forEach((tab) => {
-    tab.classList.toggle('is-selected', Number(tab.dataset.shopPlayer) === shopEditingPlayer);
-  });
-  const pKey = `p${shopEditingPlayer}`;
-  const profile = playerShop[pKey];
-  const activeAcc = accounts.getActiveAccount(shopEditingPlayer);
+  const profile = playerShop.p1;
+  const activeAcc = accounts.getActiveAccount(1);
   shopCoinBalance.textContent = `🪙 ${profile.coins} Coins`;
   shopSubtitle.textContent = activeAcc
-    ? `Shopping for P${shopEditingPlayer} (${activeAcc.username}) — saved to ${activeAcc.username}'s account!`
-    : `Shopping for Player ${shopEditingPlayer} (Guest) — sign in to save upgrades to your account!`;
+    ? `Shopping for ${activeAcc.username} — applies to P1, P2, P3 & P4 (saved to cloud)!`
+    : 'Your coins & upgrades apply to P1, P2, P3 & P4 — sign in to sync across all devices!';
 
   shopGrid.innerHTML = '';
   for (const item of SHOP_UPGRADES) {
@@ -426,8 +473,8 @@ function renderShop() {
       profile.upgrades[item.id] = lvl + 1;
       saveShop();
       updateShopButtonBadge();
-    updateAccountButtonBadge();
-      if (net.isGuest && shopEditingPlayer === net.mySlot) {
+      updateAccountButtonBadge();
+      if (net.isGuest) {
         net.send({ type: 'shop', upgrades: profile.upgrades });
       }
       renderShop();
@@ -439,25 +486,15 @@ function renderShop() {
   updateShopButtonBadge();
 }
 
-shopPlayerTabs.forEach((tab) => {
-  tab.addEventListener('click', () => {
-    sfx.unlock();
-    sfx.click();
-    shopEditingPlayer = Number(tab.dataset.shopPlayer);
-    renderShop();
-  });
-});
-
 for (const openShopBtn of [btnHomeShop, btnEndShop]) {
   openShopBtn.addEventListener('click', () => {
     sfx.unlock();
     sfx.click();
-    if (net.isGuest) shopEditingPlayer = net.mySlot;
     renderShop();
   });
 }
 
-// Foodland Account Modal logic
+// Foodland Account Modal logic (One unified account shared across P1, P2, P3 & P4!)
 function showAccountFeedback(text, kind = 'ok') {
   if (!text) {
     accFeedback.hidden = true;
@@ -470,23 +507,21 @@ function showAccountFeedback(text, kind = 'ok') {
 }
 
 function updateAccountButtonBadge() {
-  const activeSlot = net.isGuest ? net.mySlot : 1;
-  const acc = accounts.getActiveAccount(activeSlot);
+  const acc = accounts.getActiveAccount(1);
   btnHomeAccount.classList.toggle('is-signed-in', Boolean(acc));
   btnHomeAccount.textContent = acc ? `👤 ${acc.username}` : '👤 Account';
 }
 
-function syncAccountChangeToGame(slotNum) {
+function syncAccountChangeToGame() {
   applyActiveProfilesToRuntime();
   updateAccountButtonBadge();
   updateShopButtonBadge();
   renderCloset();
   renderShop();
   syncSelectors();
-  if (net.isGuest && slotNum === net.mySlot) {
-    const k = `p${slotNum}`;
-    net.send({ type: 'closet', healthy: rosterChoices[k].healthy, junk: rosterChoices[k].junk });
-    net.send({ type: 'shop', upgrades: playerShop[k].upgrades });
+  if (net.isGuest) {
+    net.send({ type: 'closet', healthy: mySavedCloset.healthy, junk: mySavedCloset.junk });
+    net.send({ type: 'shop', upgrades: playerShop.p1.upgrades });
   } else if (net.isHost) {
     net.send({ type: 'lobby', playerMode, difficulty, playerCount: getActivePlayerCount(), rosterChoices, vsSides });
   }
@@ -494,21 +529,15 @@ function syncAccountChangeToGame(slotNum) {
 
 function renderAccountDialog(clearFeedback = false) {
   if (clearFeedback) showAccountFeedback('');
-  accountPlayerTabs.forEach((tab) => {
-    tab.classList.toggle('is-selected', Number(tab.dataset.accountPlayer) === accountEditingPlayer);
-  });
-
-  const slot = accountEditingPlayer;
-  const k = `p${slot}`;
-  const acc = accounts.getActiveAccount(slot);
+  const acc = accounts.getActiveAccount(1);
   updateAccountButtonBadge();
 
   if (acc) {
     accAuthForm.hidden = true;
     accProfileView.hidden = false;
-    accountSubtitle.textContent = `Signed in as ${acc.username} on Player ${slot}. Coins, Shop upgrades, Closet heroes & wins auto-sync across all devices!`;
+    accountSubtitle.textContent = `Signed in as ${acc.username}. Whether you play as P1, P2, P3, or P4, all coins, Shop upgrades, Closet heroes & wins save to this account!`;
     accProfileName.textContent = `👤 ${acc.username}`;
-    accProfileSlot.textContent = `Active on Player ${slot} • ☁️ Cloud sync enabled`;
+    accProfileSlot.textContent = 'Shared across P1, P2, P3 & P4 • ☁️ Cloud sync enabled';
     accProfileCoins.textContent = `🪙 ${acc.coins} Coins`;
 
     const totalUpgradeLvls = Object.values(acc.upgrades || {}).reduce((sum, n) => sum + (Number(n) || 0), 0);
@@ -527,14 +556,14 @@ function renderAccountDialog(clearFeedback = false) {
   } else {
     accAuthForm.hidden = false;
     accProfileView.hidden = true;
-    accountSubtitle.textContent = `Player ${slot} is not signed in. Log in or create an account to keep your bought items & progress!`;
+    accountSubtitle.textContent = 'Log in or create an account to keep your coins, Shop upgrades & progress across P1–P4 and all devices!';
 
-    const gShop = guestShop[k];
+    const gShop = guestShop.p1;
     const gUpgradeCount = Object.values(gShop.upgrades || {}).reduce((s, n) => s + (Number(n) || 0), 0);
     const hasGuestData = gShop.coins > 0 || gUpgradeCount > 0;
     accImportGuestRow.hidden = !hasGuestData;
     if (hasGuestData) {
-      accImportGuestLabel.textContent = `Keep P${slot}'s current 🪙 ${gShop.coins} coins & ${gUpgradeCount} upgrades in this new account`;
+      accImportGuestLabel.textContent = `Keep my current 🪙 ${gShop.coins} coins & ${gUpgradeCount} upgrades in this new account`;
     }
 
     const existing = accounts.listUsernames();
@@ -547,19 +576,9 @@ function renderAccountDialog(clearFeedback = false) {
   }
 }
 
-accountPlayerTabs.forEach((tab) => {
-  tab.addEventListener('click', () => {
-    sfx.unlock();
-    sfx.click();
-    accountEditingPlayer = Number(tab.dataset.accountPlayer);
-    renderAccountDialog(true);
-  });
-});
-
 btnHomeAccount.addEventListener('click', () => {
   sfx.unlock();
   sfx.click();
-  if (net.isGuest) accountEditingPlayer = net.mySlot;
   renderAccountDialog(true);
 });
 
@@ -571,14 +590,14 @@ accAuthForm.addEventListener('submit', async (e) => {
   btnAccSignup.disabled = true;
   showAccountFeedback('☁️ Checking cloud for your account...', 'ok');
   try {
-    const res = await accounts.login(accountEditingPlayer, accUsernameInput.value, accPasswordInput.value);
+    const res = await accounts.login(1, accUsernameInput.value, accPasswordInput.value);
     if (!res.ok) {
       showAccountFeedback(res.error, 'error');
       return;
     }
     accPasswordInput.value = '';
     sfx.powerup();
-    syncAccountChangeToGame(accountEditingPlayer);
+    syncAccountChangeToGame();
     renderAccountDialog(false);
     showAccountFeedback(
       res.pulledFromCloud
@@ -595,27 +614,25 @@ accAuthForm.addEventListener('submit', async (e) => {
 btnAccSignup.addEventListener('click', async () => {
   sfx.unlock();
   sfx.click();
-  const slot = accountEditingPlayer;
-  const k = `p${slot}`;
   const seed = (!accImportGuestRow.hidden && accImportGuest.checked)
-    ? { coins: guestShop[k].coins, upgrades: guestShop[k].upgrades, closet: guestRosterChoices[k] }
-    : { closet: guestRosterChoices[k] };
+    ? { coins: guestShop.p1.coins, upgrades: guestShop.p1.upgrades, closet: mySavedCloset }
+    : { closet: mySavedCloset };
   btnAccLogin.disabled = true;
   btnAccSignup.disabled = true;
   showAccountFeedback('☁️ Creating account & saving to cloud...', 'ok');
   try {
-    const res = await accounts.createAccount(slot, accUsernameInput.value, accPasswordInput.value, seed);
+    const res = await accounts.createAccount(1, accUsernameInput.value, accPasswordInput.value, seed);
     if (!res.ok) {
       showAccountFeedback(res.error, 'error');
       return;
     }
     accPasswordInput.value = '';
     sfx.powerup();
-    syncAccountChangeToGame(slot);
+    syncAccountChangeToGame();
     renderAccountDialog(false);
     showAccountFeedback(
       res.cloudSaved
-        ? `☁️ Account "${res.account.username}" created & saved to cloud! You can now log in on any device.`
+        ? `☁️ Account "${res.account.username}" created & saved to cloud! Works for P1–P4 on any device.`
         : `Account "${res.account.username}" created on this device! Click Sync Cloud once online.`,
       'ok'
     );
@@ -630,13 +647,13 @@ btnAccSyncNow.addEventListener('click', async () => {
   btnAccSyncNow.disabled = true;
   showAccountFeedback('☁️ Syncing account with cloud...', 'ok');
   try {
-    const res = await accounts.syncSlotNow(accountEditingPlayer);
+    const res = await accounts.syncSlotNow(1);
     if (!res.ok) {
       showAccountFeedback(res.error, 'error');
       return;
     }
     sfx.powerup();
-    syncAccountChangeToGame(accountEditingPlayer);
+    syncAccountChangeToGame();
     renderAccountDialog(false);
     showAccountFeedback(
       res.pulledNewer
@@ -651,16 +668,15 @@ btnAccSyncNow.addEventListener('click', async () => {
 
 btnAccLogout.addEventListener('click', () => {
   sfx.click();
-  const prev = accounts.getActiveAccount(accountEditingPlayer)?.username;
-  accounts.logout(accountEditingPlayer);
-  syncAccountChangeToGame(accountEditingPlayer);
+  const prev = accounts.getActiveAccount(1)?.username;
+  accounts.logout(1);
+  syncAccountChangeToGame();
   renderAccountDialog(false);
   showAccountFeedback(prev ? `Signed out of ${prev}. Your items & progress are safely saved!` : 'Signed out.', 'ok');
 });
 
 btnAccOpenShop.addEventListener('click', () => {
   sfx.click();
-  shopEditingPlayer = accountEditingPlayer;
   accountDialog.close();
   renderShop();
   if (!shopDialog.open) shopDialog.showModal();
@@ -668,7 +684,7 @@ btnAccOpenShop.addEventListener('click', () => {
 
 btnAccCopyBackup.addEventListener('click', async () => {
   sfx.click();
-  const code = accounts.exportTransferCode(accountEditingPlayer);
+  const code = accounts.exportTransferCode(1);
   if (!code) return;
   try {
     await navigator.clipboard.writeText(code);
@@ -682,16 +698,16 @@ btnAccCopyBackup.addEventListener('click', async () => {
 btnAccImportCode.addEventListener('click', () => {
   sfx.unlock();
   sfx.click();
-  const res = accounts.importTransferCode(accountEditingPlayer, accTransferInput.value);
+  const res = accounts.importTransferCode(1, accTransferInput.value);
   if (!res.ok) {
     showAccountFeedback(res.error, 'error');
     return;
   }
   accTransferInput.value = '';
   sfx.powerup();
-  syncAccountChangeToGame(accountEditingPlayer);
+  syncAccountChangeToGame();
   renderAccountDialog(false);
-  showAccountFeedback(`Loaded account "${res.account.username}" onto P${accountEditingPlayer}!`, 'ok');
+  showAccountFeedback(`Loaded account "${res.account.username}"!`, 'ok');
 });
 
 // Online Multiplayer Manager (TLS WebSocket MQTT Relay)
@@ -780,9 +796,9 @@ function updateOnlineUI(info) {
       playerMode = 'coop';
     }
     if (info.role === 'guest') {
-      const myKey = `p${info.mySlot}`;
-      net.send({ type: 'closet', healthy: rosterChoices[myKey].healthy, junk: rosterChoices[myKey].junk });
-      net.send({ type: 'shop', upgrades: playerShop[myKey].upgrades });
+      rosterChoices[`p${info.mySlot}`] = { ...mySavedCloset };
+      net.send({ type: 'closet', healthy: mySavedCloset.healthy, junk: mySavedCloset.junk });
+      net.send({ type: 'shop', upgrades: playerShop.p1.upgrades });
     } else if (info.role === 'host') {
       net.send({ type: 'lobby', playerMode, difficulty, playerCount: getActivePlayerCount(), rosterChoices, vsSides });
     }
@@ -799,7 +815,7 @@ function updateOnlineUI(info) {
   syncUI();
 }
 
-const net = new OnlineManager({
+net = new OnlineManager({
   onStatus: updateOnlineUI,
   onGuestLeave: (slot) => {
     const inp = playerInputs[slot - 1];
@@ -811,6 +827,7 @@ const net = new OnlineManager({
     lastAppliedPhaseSeq = 0;
     lastHostPhaseMsg = null;
     for (const k of Object.keys(remoteShopUpgrades)) delete remoteShopUpgrades[k];
+    applyActiveProfilesToRuntime();
     updateShopButtonBadge();
     updateAccountButtonBadge();
     if (mode !== 'title') {
@@ -876,7 +893,7 @@ const net = new OnlineManager({
         syncSelectors();
       } else if (msg.type === 'startCutscene') {
         if (!shouldApplyPhase(msg)) return;
-        if (msg.chapterCoins > 0) awardCoinsToPlayer(net.mySlot, msg.chapterCoins);
+        if (msg.chapterCoins > 0) awardCoinsToPlayer(1, msg.chapterCoins);
         if (onlineDialog.open) onlineDialog.close();
         playerMode = msg.playerMode || 'coop';
         difficulty = msg.difficulty || difficulty;
@@ -916,8 +933,8 @@ const net = new OnlineManager({
         if (!shouldApplyPhase(msg)) return;
         const res = msg.result || {};
         if (res.coinsPerWinner > 0 && Array.isArray(res.winningPlayerIds) && res.winningPlayerIds.includes(net.mySlot)) {
-          awardCoinsToPlayer(net.mySlot, res.coinsPerWinner);
-          accounts.recordBattleWin(net.mySlot, {
+          awardCoinsToPlayer(1, res.coinsPerWinner);
+          accounts.recordBattleWin(1, {
             mode: res.playerMode,
             side: res.side,
             difficultyKey: res.difficultyKey || difficulty,
@@ -1342,11 +1359,7 @@ function handleGameEnd(result) {
       storyState.totalTime += result.timeSeconds;
       storyState.coinsEarned += rewardTable.chapter;
       storyState.chapter = 2;
-      if (net.isHost) {
-        awardCoinsToPlayer(1, rewardTable.chapter);
-      } else {
-        for (let i = 1; i <= count; i++) awardCoinsToPlayer(i, rewardTable.chapter);
-      }
+      awardCoinsToPlayer(1, rewardTable.chapter);
       startStoryCutscene(result.side, 'day2', () => startGameplay(result.side, false, count, 2), rewardTable.chapter);
       return;
     }
@@ -1356,11 +1369,7 @@ function handleGameEnd(result) {
       storyState.totalTime += result.timeSeconds;
       storyState.coinsEarned += rewardTable.chapter;
       storyState.chapter = 3;
-      if (net.isHost) {
-        awardCoinsToPlayer(1, rewardTable.chapter);
-      } else {
-        for (let i = 1; i <= count; i++) awardCoinsToPlayer(i, rewardTable.chapter);
-      }
+      awardCoinsToPlayer(1, rewardTable.chapter);
       startStoryCutscene(result.side, 'day3', () => startGameplay(result.side, false, count, 3), rewardTable.chapter);
       return;
     }
@@ -1377,15 +1386,8 @@ function handleGameEnd(result) {
         cratesDone: storyState.totalCrates,
         storyComplete: true,
       };
-      if (net.isHost) {
-        awardCoinsToPlayer(1, finalWinCoins);
-        accounts.recordBattleWin(1, winMeta);
-      } else {
-        for (let i = 1; i <= count; i++) {
-          awardCoinsToPlayer(i, finalWinCoins);
-          accounts.recordBattleWin(i, winMeta);
-        }
-      }
+      awardCoinsToPlayer(1, finalWinCoins);
+      accounts.recordBattleWin(1, winMeta);
       const fullResult = {
         ...result,
         storyComplete: true,
@@ -1401,7 +1403,7 @@ function handleGameEnd(result) {
     }
   }
 
-  // VS (2–4P) win coins & account progress awarded to winning team's player slot(s)!
+  // VS (2–4P) win coins & account progress awarded to unified account!
   if (result.playerMode === 'vs' && result.won) {
     const vsCoins = rewardTable.vsWin;
     const winners = Array.isArray(result.winningPlayerIds) ? result.winningPlayerIds : [];
@@ -1413,16 +1415,9 @@ function handleGameEnd(result) {
       cratesDone: 0,
       storyComplete: false,
     };
-    if (net.isHost) {
-      if (winners.includes(1)) {
-        awardCoinsToPlayer(1, vsCoins);
-        accounts.recordBattleWin(1, winMeta);
-      }
-    } else {
-      for (const pid of winners) {
-        awardCoinsToPlayer(pid, vsCoins);
-        accounts.recordBattleWin(pid, winMeta);
-      }
+    if (!net.isHost || winners.includes(1)) {
+      awardCoinsToPlayer(1, vsCoins);
+      accounts.recordBattleWin(1, winMeta);
     }
     showEndScreen({ ...result, coinsPerWinner: vsCoins, totalCoinsEarned: vsCoins }, false);
     return;
