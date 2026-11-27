@@ -1,9 +1,9 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=16';
-import { sfx } from './audio.js?v=16';
-import { CutscenePlayer } from './cutscenes.js?v=16';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=16';
-import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=16';
-import { AccountStore, makeEmptyUpgrades } from './accounts.js?v=16';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=17';
+import { sfx } from './audio.js?v=17';
+import { CutscenePlayer } from './cutscenes.js?v=17';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=17';
+import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=17';
+import { AccountStore, makeEmptyUpgrades } from './accounts.js?v=17';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -62,6 +62,7 @@ const accProfileSlot = document.getElementById('accProfileSlot');
 const accProfileCoins = document.getElementById('accProfileCoins');
 const accProfileStats = document.getElementById('accProfileStats');
 const btnAccOpenShop = document.getElementById('btnAccOpenShop');
+const btnAccSyncNow = document.getElementById('btnAccSyncNow');
 const btnAccCopyBackup = document.getElementById('btnAccCopyBackup');
 const btnAccLogout = document.getElementById('btnAccLogout');
 const accTransferInput = document.getElementById('accTransferInput');
@@ -505,9 +506,9 @@ function renderAccountDialog(clearFeedback = false) {
   if (acc) {
     accAuthForm.hidden = true;
     accProfileView.hidden = false;
-    accountSubtitle.textContent = `Signed in as ${acc.username} on Player ${slot}. All coins, Shop upgrades, Closet heroes & wins save automatically!`;
+    accountSubtitle.textContent = `Signed in as ${acc.username} on Player ${slot}. Coins, Shop upgrades, Closet heroes & wins auto-sync across all devices!`;
     accProfileName.textContent = `👤 ${acc.username}`;
-    accProfileSlot.textContent = `Active on Player ${slot} • Progress auto-saves`;
+    accProfileSlot.textContent = `Active on Player ${slot} • ☁️ Cloud sync enabled`;
     accProfileCoins.textContent = `🪙 ${acc.coins} Coins`;
 
     const totalUpgradeLvls = Object.values(acc.upgrades || {}).reduce((sum, n) => sum + (Number(n) || 0), 0);
@@ -566,16 +567,29 @@ accAuthForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   sfx.unlock();
   sfx.click();
-  const res = await accounts.login(accountEditingPlayer, accUsernameInput.value, accPasswordInput.value);
-  if (!res.ok) {
-    showAccountFeedback(res.error, 'error');
-    return;
+  btnAccLogin.disabled = true;
+  btnAccSignup.disabled = true;
+  showAccountFeedback('☁️ Checking cloud for your account...', 'ok');
+  try {
+    const res = await accounts.login(accountEditingPlayer, accUsernameInput.value, accPasswordInput.value);
+    if (!res.ok) {
+      showAccountFeedback(res.error, 'error');
+      return;
+    }
+    accPasswordInput.value = '';
+    sfx.powerup();
+    syncAccountChangeToGame(accountEditingPlayer);
+    renderAccountDialog(false);
+    showAccountFeedback(
+      res.pulledFromCloud
+        ? `☁️ Welcome back, ${res.account.username}! Synced your items & progress from cloud.`
+        : `Welcome back, ${res.account.username}! Loaded your saved items & progress.`,
+      'ok'
+    );
+  } finally {
+    btnAccLogin.disabled = false;
+    btnAccSignup.disabled = false;
   }
-  accPasswordInput.value = '';
-  sfx.powerup();
-  syncAccountChangeToGame(accountEditingPlayer);
-  renderAccountDialog(false);
-  showAccountFeedback(`Welcome back, ${res.account.username}! Loaded your saved items & progress.`, 'ok');
 });
 
 btnAccSignup.addEventListener('click', async () => {
@@ -586,16 +600,53 @@ btnAccSignup.addEventListener('click', async () => {
   const seed = (!accImportGuestRow.hidden && accImportGuest.checked)
     ? { coins: guestShop[k].coins, upgrades: guestShop[k].upgrades, closet: guestRosterChoices[k] }
     : { closet: guestRosterChoices[k] };
-  const res = await accounts.createAccount(slot, accUsernameInput.value, accPasswordInput.value, seed);
-  if (!res.ok) {
-    showAccountFeedback(res.error, 'error');
-    return;
+  btnAccLogin.disabled = true;
+  btnAccSignup.disabled = true;
+  showAccountFeedback('☁️ Creating account & saving to cloud...', 'ok');
+  try {
+    const res = await accounts.createAccount(slot, accUsernameInput.value, accPasswordInput.value, seed);
+    if (!res.ok) {
+      showAccountFeedback(res.error, 'error');
+      return;
+    }
+    accPasswordInput.value = '';
+    sfx.powerup();
+    syncAccountChangeToGame(slot);
+    renderAccountDialog(false);
+    showAccountFeedback(
+      res.cloudSaved
+        ? `☁️ Account "${res.account.username}" created & saved to cloud! You can now log in on any device.`
+        : `Account "${res.account.username}" created on this device! Click Sync Cloud once online.`,
+      'ok'
+    );
+  } finally {
+    btnAccLogin.disabled = false;
+    btnAccSignup.disabled = false;
   }
-  accPasswordInput.value = '';
-  sfx.powerup();
-  syncAccountChangeToGame(slot);
-  renderAccountDialog(false);
-  showAccountFeedback(`Account "${res.account.username}" created & signed in on P${slot}!`, 'ok');
+});
+
+btnAccSyncNow.addEventListener('click', async () => {
+  sfx.click();
+  btnAccSyncNow.disabled = true;
+  showAccountFeedback('☁️ Syncing account with cloud...', 'ok');
+  try {
+    const res = await accounts.syncSlotNow(accountEditingPlayer);
+    if (!res.ok) {
+      showAccountFeedback(res.error, 'error');
+      return;
+    }
+    sfx.powerup();
+    syncAccountChangeToGame(accountEditingPlayer);
+    renderAccountDialog(false);
+    showAccountFeedback(
+      res.pulledNewer
+        ? `☁️ Synced! Pulled newer coins & upgrades for ${res.account.username} from cloud.`
+        : `☁️ Synced! "${res.account.username}" is saved to cloud and ready on all devices.`,
+      'ok'
+    );
+  } finally {
+    btnAccSyncNow.disabled = false;
+  }
 });
 
 btnAccLogout.addEventListener('click', () => {
@@ -1860,6 +1911,19 @@ renderShop();
 updateAccountButtonBadge();
 syncSelectors();
 syncUI();
+
+// Auto-sync accounts with the cloud in the background on startup!
+accounts.syncAllWithCloud().then((res) => {
+  if (res.changed) {
+    applyActiveProfilesToRuntime();
+    updateAccountButtonBadge();
+    updateShopButtonBadge();
+    renderCloset();
+    renderShop();
+    syncSelectors();
+    if (accountDialog.open) renderAccountDialog(false);
+  }
+});
 
 // Auto-fill and open Online Room dialog if user opened an invite link (?room=FOOD-XXXX)
 const urlRoom = normalizeRoomCode(new URLSearchParams(window.location.search).get('room'));

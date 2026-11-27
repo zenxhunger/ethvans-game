@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Junk Food VS Healthy Stuff — Foodland</title>
-  <link rel="stylesheet" href="styles.css?v=16" />
+  <link rel="stylesheet" href="styles.css?v=17" />
 </head>
 <body>
   <main id="app" class="app-shell">
@@ -274,15 +274,16 @@
 
         <div class="account-btn-row">
           <button type="button" id="btnAccOpenShop" class="comic-btn comic-btn--shop">Open Shop</button>
-          <button type="button" id="btnAccCopyBackup" class="comic-btn comic-btn--secondary">Copy Transfer Code</button>
+          <button type="button" id="btnAccSyncNow" class="comic-btn comic-btn--secondary">☁️ Sync Cloud</button>
+          <button type="button" id="btnAccCopyBackup" class="comic-btn comic-btn--muted">Copy Backup</button>
           <button type="button" id="btnAccLogout" class="comic-btn comic-btn--muted">Sign Out</button>
         </div>
       </div>
 
       <!-- Optional device-to-device Transfer Code loader -->
       <details class="account-transfer">
-        <summary>Move an account from another device (Transfer Code)</summary>
-        <p class="account-note">Accounts save automatically on this device/browser. To copy your account to another phone or computer, paste a Transfer Code below:</p>
+        <summary>Backup / Restore with Transfer Code (Optional)</summary>
+        <p class="account-note">Accounts automatically sync to the cloud across all devices! You can also paste a backup Transfer Code below anytime:</p>
         <div class="online-join-row">
           <input type="text" id="accTransferInput" class="comic-input comic-input--normal" placeholder="Paste FOODACCT1:... code" aria-label="Account transfer code" />
           <button type="button" id="btnAccImportCode" class="comic-btn comic-btn--secondary">Load</button>
@@ -333,6 +334,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="src/main.js?v=16"></script>
+  <script type="module" src="src/main.js?v=17"></script>
 </body>
 </html>
