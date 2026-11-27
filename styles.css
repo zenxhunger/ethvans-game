@@ -376,6 +376,20 @@ body {
   background: #facc15;
 }
 
+.comic-btn--account {
+  background: #fbcfe8;
+  border-radius: 999px;
+  padding: 0.42rem 0.95rem;
+}
+
+.comic-btn--account:hover {
+  background: #f9a8d4;
+}
+
+.comic-btn--account.is-signed-in {
+  background: #bbf7d0;
+}
+
 .comic-btn--online {
   background: #bae6fd;
   border-radius: 999px;
@@ -750,6 +764,159 @@ dialog.comic-dialog--wide {
 
 .stat-chip--coins {
   background: #fef08a;
+}
+
+/* Foodland Accounts modal */
+.comic-input--normal {
+  font-family: inherit;
+  text-transform: none;
+}
+
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 0.65rem;
+}
+
+.account-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-weight: 900;
+  font-size: 0.86rem;
+}
+
+.account-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.7rem;
+  background: #fef9c3;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.account-check[hidden],
+.account-feedback[hidden],
+.account-profile[hidden],
+.account-form[hidden],
+.account-saved-list[hidden] {
+  display: none;
+}
+
+.account-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-top: 0.2rem;
+}
+
+.account-btn-row .comic-btn {
+  flex: 1 1 130px;
+}
+
+.account-feedback {
+  margin: 0.55rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border: 2.5px solid var(--ink);
+  border-radius: 12px;
+  font-weight: 800;
+  font-size: 0.86rem;
+  background: #dcfce7;
+}
+
+.account-feedback[data-kind="error"] {
+  background: #fee2e2;
+  color: #7f1d1d;
+}
+
+.account-saved-list {
+  margin: 0.15rem 0 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.account-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.65rem;
+}
+
+.account-hero-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.75rem 0.9rem;
+  background: linear-gradient(135deg, #dcfce7 0%, #fef9c3 100%);
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.account-user-name {
+  font-size: 1.15rem;
+  font-weight: 900;
+}
+
+.account-user-slot {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.account-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.account-stat-box {
+  background: #f8fafc;
+  border: 2.5px solid var(--ink);
+  border-radius: 12px;
+  padding: 0.45rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.account-stat-box small {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #475569;
+  text-transform: uppercase;
+}
+
+.account-stat-box strong {
+  font-size: 0.98rem;
+  font-weight: 900;
+}
+
+.account-transfer {
+  margin-top: 0.85rem;
+  padding-top: 0.65rem;
+  border-top: 2px dashed #cbd5e1;
+  font-size: 0.84rem;
+}
+
+.account-transfer summary {
+  font-weight: 800;
+  cursor: pointer;
+  color: #334155;
+}
+
+.account-note {
+  margin: 0.45rem 0 0.55rem;
+  font-size: 0.8rem;
+  color: #475569;
 }
 
 /* Overlays */

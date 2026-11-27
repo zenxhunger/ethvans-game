@@ -1,8 +1,9 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=14';
-import { sfx } from './audio.js?v=14';
-import { CutscenePlayer } from './cutscenes.js?v=14';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=14';
-import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=14';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=15';
+import { sfx } from './audio.js?v=15';
+import { CutscenePlayer } from './cutscenes.js?v=15';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=15';
+import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=15';
+import { AccountStore, makeEmptyUpgrades } from './accounts.js?v=15';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -40,6 +41,31 @@ const shopCoinBalance = document.getElementById('shopCoinBalance');
 const shopSubtitle = document.getElementById('shopSubtitle');
 const shopGrid = document.getElementById('shopGrid');
 const shopPlayerTabs = document.querySelectorAll('[data-shop-player]');
+
+const accountDialog = document.getElementById('accountDialog');
+const btnHomeAccount = document.getElementById('btnHomeAccount');
+const accountPlayerTabs = document.querySelectorAll('[data-account-player]');
+const accountSubtitle = document.getElementById('accountSubtitle');
+const accFeedback = document.getElementById('accFeedback');
+const accAuthForm = document.getElementById('accAuthForm');
+const accUsernameInput = document.getElementById('accUsernameInput');
+const accPasswordInput = document.getElementById('accPasswordInput');
+const accImportGuestRow = document.getElementById('accImportGuestRow');
+const accImportGuest = document.getElementById('accImportGuest');
+const accImportGuestLabel = document.getElementById('accImportGuestLabel');
+const btnAccLogin = document.getElementById('btnAccLogin');
+const btnAccSignup = document.getElementById('btnAccSignup');
+const accSavedList = document.getElementById('accSavedList');
+const accProfileView = document.getElementById('accProfileView');
+const accProfileName = document.getElementById('accProfileName');
+const accProfileSlot = document.getElementById('accProfileSlot');
+const accProfileCoins = document.getElementById('accProfileCoins');
+const accProfileStats = document.getElementById('accProfileStats');
+const btnAccOpenShop = document.getElementById('btnAccOpenShop');
+const btnAccCopyBackup = document.getElementById('btnAccCopyBackup');
+const btnAccLogout = document.getElementById('btnAccLogout');
+const accTransferInput = document.getElementById('accTransferInput');
+const btnAccImportCode = document.getElementById('btnAccImportCode');
 
 const onlineDialog = document.getElementById('onlineDialog');
 const btnOnlineRoom = document.getElementById('btnOnlineRoom');
@@ -111,28 +137,34 @@ if (!('closedBy' in HTMLDialogElement.prototype)) {
   });
 }
 
-for (const dlg of [helpDialog, closetDialog, shopDialog, onlineDialog]) {
+for (const dlg of [helpDialog, closetDialog, shopDialog, accountDialog, onlineDialog]) {
   dlg.addEventListener('close', () => {
     dlg.returnValue = '';
   });
 }
 
-// Closet character selections for up to 4 players (persisted in localStorage)
+// Account Store (Username + Password accounts with per-player slot login!)
+const accounts = new AccountStore();
+let accountEditingPlayer = 1;
+
+// Closet character selections for up to 4 players (Guest fallback + Account-backed!)
 const STORAGE_KEY = 'foodland_closet_v2';
-const rosterChoices = {
+const defaultClosetMap = () => ({
   p1: { healthy: 'carrot', junk: 'pizza' },
   p2: { healthy: 'waterWarrior', junk: 'bigBurger' },
   p3: { healthy: 'strongStrawberry', junk: 'muscleMilkshake' },
   p4: { healthy: 'bananaBomb', junk: 'flippingFries' },
-};
+});
+const guestRosterChoices = defaultClosetMap();
+const rosterChoices = defaultClosetMap();
 let closetEditingPlayer = 1;
 
 try {
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem('foodland_closet_v1') || 'null');
   for (const k of ['p1', 'p2', 'p3', 'p4']) {
-    if (saved?.[k]?.healthy) rosterChoices[k].healthy = saved[k].healthy;
+    if (saved?.[k]?.healthy) guestRosterChoices[k].healthy = saved[k].healthy;
     if (saved?.[k]?.junk) {
-      rosterChoices[k].junk = saved[k].junk === 'marshmallowMuscle' ? 'muscleMilkshake' : saved[k].junk;
+      guestRosterChoices[k].junk = saved[k].junk === 'marshmallowMuscle' ? 'muscleMilkshake' : saved[k].junk;
     }
   }
 } catch {
@@ -140,8 +172,16 @@ try {
 }
 
 function saveCloset() {
+  for (let i = 1; i <= 4; i++) {
+    const k = `p${i}`;
+    if (accounts.getActiveAccount(i)) {
+      accounts.syncSlotShopAndCloset(i, { closet: rosterChoices[k] });
+    } else {
+      guestRosterChoices[k] = { ...rosterChoices[k] };
+    }
+  }
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(rosterChoices));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(guestRosterChoices));
   } catch {
     // Ignore storage quota / privacy mode errors
   }
@@ -221,10 +261,15 @@ document.getElementById('btnHomeCloset').addEventListener('click', () => {
   renderCloset();
 });
 
-// Foodland Shop: per-player coins & permanent upgrades saved to localStorage (P1-P4)
+// Foodland Shop: per-player coins & permanent upgrades (Guest fallback + Account-backed!)
 const SHOP_STORAGE_KEY = 'foodland_shop_v1';
-const makeEmptyUpgrades = () => Object.fromEntries(SHOP_UPGRADES.map((u) => [u.id, 0]));
 const makeDefaultShopProfile = () => ({ coins: 0, upgrades: makeEmptyUpgrades() });
+const guestShop = {
+  p1: makeDefaultShopProfile(),
+  p2: makeDefaultShopProfile(),
+  p3: makeDefaultShopProfile(),
+  p4: makeDefaultShopProfile(),
+};
 const playerShop = {
   p1: makeDefaultShopProfile(),
   p2: makeDefaultShopProfile(),
@@ -239,12 +284,12 @@ try {
   for (const k of ['p1', 'p2', 'p3', 'p4']) {
     if (savedShop?.[k]) {
       const c = Number(savedShop[k].coins);
-      if (Number.isFinite(c) && c >= 0) playerShop[k].coins = Math.floor(c);
+      if (Number.isFinite(c) && c >= 0) guestShop[k].coins = Math.floor(c);
       if (savedShop[k].upgrades) {
         for (const u of SHOP_UPGRADES) {
           const lvl = Number(savedShop[k].upgrades[u.id]);
           if (Number.isFinite(lvl)) {
-            playerShop[k].upgrades[u.id] = Math.max(0, Math.min(u.costs.length, Math.floor(lvl)));
+            guestShop[k].upgrades[u.id] = Math.max(0, Math.min(u.costs.length, Math.floor(lvl)));
           }
         }
       }
@@ -254,13 +299,43 @@ try {
   // Ignore storage access errors in restricted contexts
 }
 
+function applyActiveProfilesToRuntime() {
+  for (let i = 1; i <= 4; i++) {
+    const k = `p${i}`;
+    const acc = accounts.getActiveAccount(i);
+    if (acc) {
+      playerShop[k] = { coins: acc.coins, upgrades: { ...makeEmptyUpgrades(), ...acc.upgrades } };
+      rosterChoices[k] = { ...acc.closet };
+    } else {
+      playerShop[k] = { coins: guestShop[k].coins, upgrades: { ...makeEmptyUpgrades(), ...guestShop[k].upgrades } };
+      rosterChoices[k] = { ...guestRosterChoices[k] };
+    }
+  }
+}
+
 function saveShop() {
+  for (let i = 1; i <= 4; i++) {
+    const k = `p${i}`;
+    if (accounts.getActiveAccount(i)) {
+      accounts.syncSlotShopAndCloset(i, {
+        coins: playerShop[k].coins,
+        upgrades: playerShop[k].upgrades,
+      });
+    } else {
+      guestShop[k] = {
+        coins: playerShop[k].coins,
+        upgrades: { ...playerShop[k].upgrades },
+      };
+    }
+  }
   try {
-    localStorage.setItem(SHOP_STORAGE_KEY, JSON.stringify(playerShop));
+    localStorage.setItem(SHOP_STORAGE_KEY, JSON.stringify(guestShop));
   } catch {
     // Ignore storage quota / privacy mode errors
   }
 }
+
+applyActiveProfilesToRuntime();
 
 function getActiveShopUpgrades() {
   const out = {};
@@ -296,8 +371,11 @@ function renderShop() {
   });
   const pKey = `p${shopEditingPlayer}`;
   const profile = playerShop[pKey];
+  const activeAcc = accounts.getActiveAccount(shopEditingPlayer);
   shopCoinBalance.textContent = `🪙 ${profile.coins} Coins`;
-  shopSubtitle.textContent = `Shopping for Player ${shopEditingPlayer} — upgrades stay saved on P${shopEditingPlayer} every time you play!`;
+  shopSubtitle.textContent = activeAcc
+    ? `Shopping for P${shopEditingPlayer} (${activeAcc.username}) — saved to ${activeAcc.username}'s account!`
+    : `Shopping for Player ${shopEditingPlayer} (Guest) — sign in to save upgrades to your account!`;
 
   shopGrid.innerHTML = '';
   for (const item of SHOP_UPGRADES) {
@@ -347,6 +425,7 @@ function renderShop() {
       profile.upgrades[item.id] = lvl + 1;
       saveShop();
       updateShopButtonBadge();
+    updateAccountButtonBadge();
       if (net.isGuest && shopEditingPlayer === net.mySlot) {
         net.send({ type: 'shop', upgrades: profile.upgrades });
       }
@@ -376,6 +455,193 @@ for (const openShopBtn of [btnHomeShop, btnEndShop]) {
     renderShop();
   });
 }
+
+// Foodland Account Modal logic
+function showAccountFeedback(text, kind = 'ok') {
+  if (!text) {
+    accFeedback.hidden = true;
+    accFeedback.textContent = '';
+    return;
+  }
+  accFeedback.hidden = false;
+  accFeedback.dataset.kind = kind;
+  accFeedback.textContent = text;
+}
+
+function updateAccountButtonBadge() {
+  const activeSlot = net.isGuest ? net.mySlot : 1;
+  const acc = accounts.getActiveAccount(activeSlot);
+  btnHomeAccount.classList.toggle('is-signed-in', Boolean(acc));
+  btnHomeAccount.textContent = acc ? `👤 ${acc.username}` : '👤 Account';
+}
+
+function syncAccountChangeToGame(slotNum) {
+  applyActiveProfilesToRuntime();
+  updateAccountButtonBadge();
+  updateShopButtonBadge();
+  renderCloset();
+  renderShop();
+  syncSelectors();
+  if (net.isGuest && slotNum === net.mySlot) {
+    const k = `p${slotNum}`;
+    net.send({ type: 'closet', healthy: rosterChoices[k].healthy, junk: rosterChoices[k].junk });
+    net.send({ type: 'shop', upgrades: playerShop[k].upgrades });
+  } else if (net.isHost) {
+    net.send({ type: 'lobby', playerMode, difficulty, playerCount: getActivePlayerCount(), rosterChoices, vsSides });
+  }
+}
+
+function renderAccountDialog(clearFeedback = false) {
+  if (clearFeedback) showAccountFeedback('');
+  accountPlayerTabs.forEach((tab) => {
+    tab.classList.toggle('is-selected', Number(tab.dataset.accountPlayer) === accountEditingPlayer);
+  });
+
+  const slot = accountEditingPlayer;
+  const k = `p${slot}`;
+  const acc = accounts.getActiveAccount(slot);
+  updateAccountButtonBadge();
+
+  if (acc) {
+    accAuthForm.hidden = true;
+    accProfileView.hidden = false;
+    accountSubtitle.textContent = `Signed in as ${acc.username} on Player ${slot}. All coins, Shop upgrades, Closet heroes & wins save automatically!`;
+    accProfileName.textContent = `👤 ${acc.username}`;
+    accProfileSlot.textContent = `Active on Player ${slot} • Progress auto-saves`;
+    accProfileCoins.textContent = `🪙 ${acc.coins} Coins`;
+
+    const totalUpgradeLvls = Object.values(acc.upgrades || {}).reduce((sum, n) => sum + (Number(n) || 0), 0);
+    const maxUpgradeLvls = SHOP_UPGRADES.reduce((sum, u) => sum + u.costs.length, 0);
+    const pr = acc.progress;
+    const fmtDiff = (d) => (d ? d.toUpperCase() : 'None yet');
+
+    accProfileStats.innerHTML = `
+      <div class="account-stat-box"><small>Shop Upgrades</small><strong>${totalUpgradeLvls} / ${maxUpgradeLvls}</strong></div>
+      <div class="account-stat-box"><small>Total Battles Won</small><strong>${pr.totalWins}</strong></div>
+      <div class="account-stat-box"><small>Healthy Story</small><strong>${pr.healthyStoryWins} Wins (Best: ${fmtDiff(pr.healthyBestDiff)})</strong></div>
+      <div class="account-stat-box"><small>Junk Story</small><strong>${pr.junkStoryWins} Wins (Best: ${fmtDiff(pr.junkBestDiff)})</strong></div>
+      <div class="account-stat-box"><small>VS Showdown Wins</small><strong>${pr.vsWins}</strong></div>
+      <div class="account-stat-box"><small>Best Score</small><strong>${pr.bestScore}</strong></div>
+    `;
+  } else {
+    accAuthForm.hidden = false;
+    accProfileView.hidden = true;
+    accountSubtitle.textContent = `Player ${slot} is not signed in. Log in or create an account to keep your bought items & progress!`;
+
+    const gShop = guestShop[k];
+    const gUpgradeCount = Object.values(gShop.upgrades || {}).reduce((s, n) => s + (Number(n) || 0), 0);
+    const hasGuestData = gShop.coins > 0 || gUpgradeCount > 0;
+    accImportGuestRow.hidden = !hasGuestData;
+    if (hasGuestData) {
+      accImportGuestLabel.textContent = `Keep P${slot}'s current 🪙 ${gShop.coins} coins & ${gUpgradeCount} upgrades in this new account`;
+    }
+
+    const existing = accounts.listUsernames();
+    if (existing.length > 0) {
+      accSavedList.hidden = false;
+      accSavedList.textContent = `Accounts on this device: ${existing.join(', ')}`;
+    } else {
+      accSavedList.hidden = true;
+    }
+  }
+}
+
+accountPlayerTabs.forEach((tab) => {
+  tab.addEventListener('click', () => {
+    sfx.unlock();
+    sfx.click();
+    accountEditingPlayer = Number(tab.dataset.accountPlayer);
+    renderAccountDialog(true);
+  });
+});
+
+btnHomeAccount.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.click();
+  if (net.isGuest) accountEditingPlayer = net.mySlot;
+  renderAccountDialog(true);
+});
+
+accAuthForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  sfx.unlock();
+  sfx.click();
+  const res = await accounts.login(accountEditingPlayer, accUsernameInput.value, accPasswordInput.value);
+  if (!res.ok) {
+    showAccountFeedback(res.error, 'error');
+    return;
+  }
+  accPasswordInput.value = '';
+  sfx.powerup();
+  syncAccountChangeToGame(accountEditingPlayer);
+  renderAccountDialog(false);
+  showAccountFeedback(`Welcome back, ${res.account.username}! Loaded your saved items & progress.`, 'ok');
+});
+
+btnAccSignup.addEventListener('click', async () => {
+  sfx.unlock();
+  sfx.click();
+  const slot = accountEditingPlayer;
+  const k = `p${slot}`;
+  const seed = (!accImportGuestRow.hidden && accImportGuest.checked)
+    ? { coins: guestShop[k].coins, upgrades: guestShop[k].upgrades, closet: guestRosterChoices[k] }
+    : { closet: guestRosterChoices[k] };
+  const res = await accounts.createAccount(slot, accUsernameInput.value, accPasswordInput.value, seed);
+  if (!res.ok) {
+    showAccountFeedback(res.error, 'error');
+    return;
+  }
+  accPasswordInput.value = '';
+  sfx.powerup();
+  syncAccountChangeToGame(slot);
+  renderAccountDialog(false);
+  showAccountFeedback(`Account "${res.account.username}" created & signed in on P${slot}!`, 'ok');
+});
+
+btnAccLogout.addEventListener('click', () => {
+  sfx.click();
+  const prev = accounts.getActiveAccount(accountEditingPlayer)?.username;
+  accounts.logout(accountEditingPlayer);
+  syncAccountChangeToGame(accountEditingPlayer);
+  renderAccountDialog(false);
+  showAccountFeedback(prev ? `Signed out of ${prev}. Your items & progress are safely saved!` : 'Signed out.', 'ok');
+});
+
+btnAccOpenShop.addEventListener('click', () => {
+  sfx.click();
+  shopEditingPlayer = accountEditingPlayer;
+  accountDialog.close();
+  renderShop();
+  if (!shopDialog.open) shopDialog.showModal();
+});
+
+btnAccCopyBackup.addEventListener('click', async () => {
+  sfx.click();
+  const code = accounts.exportTransferCode(accountEditingPlayer);
+  if (!code) return;
+  try {
+    await navigator.clipboard.writeText(code);
+    showAccountFeedback('Copied Transfer Code! Paste it on another device to move your account.', 'ok');
+  } catch {
+    accTransferInput.value = code;
+    showAccountFeedback('Transfer Code ready in the box below — copy it to another device!', 'ok');
+  }
+});
+
+btnAccImportCode.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.click();
+  const res = accounts.importTransferCode(accountEditingPlayer, accTransferInput.value);
+  if (!res.ok) {
+    showAccountFeedback(res.error, 'error');
+    return;
+  }
+  accTransferInput.value = '';
+  sfx.powerup();
+  syncAccountChangeToGame(accountEditingPlayer);
+  renderAccountDialog(false);
+  showAccountFeedback(`Loaded account "${res.account.username}" onto P${accountEditingPlayer}!`, 'ok');
+});
 
 // Online Multiplayer Manager (TLS WebSocket MQTT Relay)
 const guestLocalInput = makeInput();
@@ -466,6 +732,7 @@ function updateOnlineUI(info) {
       net.send({ type: 'lobby', playerMode, difficulty, playerCount: getActivePlayerCount(), rosterChoices, vsSides });
     }
     updateShopButtonBadge();
+    updateAccountButtonBadge();
   } else if (info.status === 'waiting') {
     onlineBanner.hidden = false;
     onlineBanner.textContent = `Room ${info.roomCode} open (1/${info.maxPlayers}) — Share code for up to 4 players!`;
@@ -490,6 +757,7 @@ const net = new OnlineManager({
     lastHostPhaseMsg = null;
     for (const k of Object.keys(remoteShopUpgrades)) delete remoteShopUpgrades[k];
     updateShopButtonBadge();
+    updateAccountButtonBadge();
     if (mode !== 'title') {
       showTitle(true);
     }
@@ -594,6 +862,14 @@ const net = new OnlineManager({
         const res = msg.result || {};
         if (res.coinsPerWinner > 0 && Array.isArray(res.winningPlayerIds) && res.winningPlayerIds.includes(net.mySlot)) {
           awardCoinsToPlayer(net.mySlot, res.coinsPerWinner);
+          accounts.recordBattleWin(net.mySlot, {
+            mode: res.playerMode,
+            side: res.side,
+            difficultyKey: res.difficultyKey || difficulty,
+            score: res.score || 0,
+            cratesDone: res.cratesDone || 0,
+            storyComplete: Boolean(res.storyComplete),
+          });
         }
         showEndScreen(res, true);
       } else if (msg.type === 'menu') {
@@ -1032,10 +1308,22 @@ function handleGameEnd(result) {
       storyState.totalScore += result.score;
       storyState.totalTime += result.timeSeconds;
       storyState.coinsEarned += finalWinCoins;
+      const winMeta = {
+        mode: result.playerMode,
+        side: result.side,
+        difficultyKey: result.difficultyKey || difficulty,
+        score: storyState.totalScore,
+        cratesDone: storyState.totalCrates,
+        storyComplete: true,
+      };
       if (net.isHost) {
         awardCoinsToPlayer(1, finalWinCoins);
+        accounts.recordBattleWin(1, winMeta);
       } else {
-        for (let i = 1; i <= count; i++) awardCoinsToPlayer(i, finalWinCoins);
+        for (let i = 1; i <= count; i++) {
+          awardCoinsToPlayer(i, finalWinCoins);
+          accounts.recordBattleWin(i, winMeta);
+        }
       }
       const fullResult = {
         ...result,
@@ -1052,14 +1340,28 @@ function handleGameEnd(result) {
     }
   }
 
-  // VS (2–4P) win coins awarded to winning team's player slot(s)!
+  // VS (2–4P) win coins & account progress awarded to winning team's player slot(s)!
   if (result.playerMode === 'vs' && result.won) {
     const vsCoins = rewardTable.vsWin;
     const winners = Array.isArray(result.winningPlayerIds) ? result.winningPlayerIds : [];
+    const winMeta = {
+      mode: 'vs',
+      side: result.side,
+      difficultyKey: result.difficultyKey || difficulty,
+      score: 0,
+      cratesDone: 0,
+      storyComplete: false,
+    };
     if (net.isHost) {
-      if (winners.includes(1)) awardCoinsToPlayer(1, vsCoins);
+      if (winners.includes(1)) {
+        awardCoinsToPlayer(1, vsCoins);
+        accounts.recordBattleWin(1, winMeta);
+      }
     } else {
-      for (const pid of winners) awardCoinsToPlayer(pid, vsCoins);
+      for (const pid of winners) {
+        awardCoinsToPlayer(pid, vsCoins);
+        accounts.recordBattleWin(pid, winMeta);
+      }
     }
     showEndScreen({ ...result, coinsPerWinner: vsCoins, totalCoinsEarned: vsCoins }, false);
     return;
@@ -1338,7 +1640,7 @@ function handleKey(e, isDown) {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (helpDialog.open || closetDialog.open || shopDialog.open || onlineDialog.open) return;
+  if (helpDialog.open || closetDialog.open || shopDialog.open || accountDialog.open || onlineDialog.open) return;
 
   if (mode === 'cutscene') {
     if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowRight') {
@@ -1488,7 +1790,7 @@ function loop(ts) {
   }
 
   if (mode === 'cutscene' && cutscene) {
-    if (!helpDialog.open && !closetDialog.open && !shopDialog.open && !onlineDialog.open && !net.isGuest) {
+    if (!helpDialog.open && !closetDialog.open && !shopDialog.open && !accountDialog.open && !onlineDialog.open && !net.isGuest) {
       cutscene.update(dt);
     } else if (net.isGuest) {
       cutscene.panelTime += dt;
@@ -1502,7 +1804,7 @@ function loop(ts) {
         sendGuestInputNow();
       }
     } else {
-      if (!helpDialog.open && !closetDialog.open && !shopDialog.open && !onlineDialog.open) {
+      if (!helpDialog.open && !closetDialog.open && !shopDialog.open && !accountDialog.open && !onlineDialog.open) {
         game.update(dt, playerInputs, viewW, viewH);
       }
       if (mode === 'playing' && game && net.isHost) {
@@ -1529,6 +1831,7 @@ function loop(ts) {
 
 renderCloset();
 renderShop();
+updateAccountButtonBadge();
 syncSelectors();
 syncUI();
 

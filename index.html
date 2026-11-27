@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Junk Food VS Healthy Stuff — Foodland</title>
-  <link rel="stylesheet" href="styles.css?v=14" />
+  <link rel="stylesheet" href="styles.css?v=15" />
 </head>
 <body>
   <main id="app" class="app-shell">
@@ -51,6 +51,7 @@
 
           <button type="button" id="btnHomeCloset" class="comic-btn comic-btn--small comic-btn--closet" command="show-modal" commandfor="closetDialog">Closet</button>
           <button type="button" id="btnHomeShop" class="comic-btn comic-btn--small comic-btn--shop" command="show-modal" commandfor="shopDialog">Shop (🪙 0)</button>
+          <button type="button" id="btnHomeAccount" class="comic-btn comic-btn--small comic-btn--account" command="show-modal" commandfor="accountDialog">👤 Account</button>
           <button type="button" id="btnOnlineRoom" class="comic-btn comic-btn--small comic-btn--online" command="show-modal" commandfor="onlineDialog">Online Room</button>
         </div>
 
@@ -221,6 +222,79 @@
     </form>
   </dialog>
 
+  <!-- Native modal dialog for Foodland Accounts (Username + Password saved progress!) -->
+  <dialog id="accountDialog" class="comic-dialog" closedby="any" aria-labelledby="accountDialogTitle">
+    <div class="closet-header">
+      <h1 id="accountDialogTitle" class="dialog-title">Foodland Accounts</h1>
+      <div class="closet-player-tabs" role="group" aria-label="Select player slot for account">
+        <button type="button" class="mode-pill is-selected" data-account-player="1">P1</button>
+        <button type="button" class="mode-pill" data-account-player="2">P2</button>
+        <button type="button" class="mode-pill" data-account-player="3">P3</button>
+        <button type="button" class="mode-pill" data-account-player="4">P4</button>
+      </div>
+    </div>
+
+    <div class="dialog-body">
+      <p class="closet-subtitle" id="accountSubtitle">Sign in or create an account to save your coins, Shop upgrades, Closet heroes, and battle progress!</p>
+
+      <p class="account-feedback" id="accFeedback" hidden></p>
+
+      <!-- Signed-out Login / Sign Up view -->
+      <form id="accAuthForm" class="account-form" novalidate>
+        <label class="account-field">
+          <span>Username</span>
+          <input type="text" id="accUsernameInput" class="comic-input comic-input--normal" placeholder="e.g. Ethan" maxlength="18" autocomplete="username" />
+        </label>
+        <label class="account-field">
+          <span>Password</span>
+          <input type="password" id="accPasswordInput" class="comic-input comic-input--normal" placeholder="Enter password" maxlength="48" autocomplete="current-password" />
+        </label>
+        <label class="account-check" id="accImportGuestRow" hidden>
+          <input type="checkbox" id="accImportGuest" checked />
+          <span id="accImportGuestLabel">Keep my current coins &amp; upgrades in this new account</span>
+        </label>
+        <div class="account-btn-row">
+          <button type="submit" id="btnAccLogin" class="comic-btn comic-btn--primary">Log In</button>
+          <button type="button" id="btnAccSignup" class="comic-btn comic-btn--secondary">Create Account</button>
+        </div>
+        <p class="account-saved-list" id="accSavedList" hidden></p>
+      </form>
+
+      <!-- Signed-in Profile & Progress view -->
+      <div id="accProfileView" class="account-profile" hidden>
+        <div class="account-hero-banner">
+          <div>
+            <div class="account-user-name" id="accProfileName">👤 Player</div>
+            <div class="account-user-slot" id="accProfileSlot">Signed in on P1 • Progress auto-saves!</div>
+          </div>
+          <div class="shop-coin-pill" id="accProfileCoins">🪙 0 Coins</div>
+        </div>
+
+        <div class="account-stats-grid" id="accProfileStats"></div>
+
+        <div class="account-btn-row">
+          <button type="button" id="btnAccOpenShop" class="comic-btn comic-btn--shop">Open Shop</button>
+          <button type="button" id="btnAccCopyBackup" class="comic-btn comic-btn--secondary">Copy Transfer Code</button>
+          <button type="button" id="btnAccLogout" class="comic-btn comic-btn--muted">Sign Out</button>
+        </div>
+      </div>
+
+      <!-- Optional device-to-device Transfer Code loader -->
+      <details class="account-transfer">
+        <summary>Move an account from another device (Transfer Code)</summary>
+        <p class="account-note">Accounts save automatically on this device/browser. To copy your account to another phone or computer, paste a Transfer Code below:</p>
+        <div class="online-join-row">
+          <input type="text" id="accTransferInput" class="comic-input comic-input--normal" placeholder="Paste FOODACCT1:... code" aria-label="Account transfer code" />
+          <button type="button" id="btnAccImportCode" class="comic-btn comic-btn--secondary">Load</button>
+        </div>
+      </details>
+    </div>
+
+    <form method="dialog" class="dialog-actions">
+      <button type="submit" value="close" class="comic-btn comic-btn--primary" autofocus>Done</button>
+    </form>
+  </dialog>
+
   <!-- Native modal dialog for Online Room-Code Multiplayer (Up to 4 Players!) -->
   <dialog id="onlineDialog" class="comic-dialog" closedby="any" aria-labelledby="onlineDialogTitle">
     <h1 id="onlineDialogTitle" class="dialog-title">Online Room (Up to 4 Players!)</h1>
@@ -259,6 +333,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="src/main.js?v=14"></script>
+  <script type="module" src="src/main.js?v=15"></script>
 </body>
 </html>
