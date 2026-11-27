@@ -748,7 +748,9 @@ export class FoodlandGame {
     sfx.alarm();
     const isHealthy = this.side === 'healthy';
     const kinds = isHealthy ? ['pizza', 'burger', 'fries', 'pizza'] : ['carrot', 'broccoli', 'apple', 'carrot'];
-    const count = this.diff.alarmCount + (this.playerMode === 'coop' ? 1 : 0);
+    const maxEnemies = 22;
+    const room = Math.max(0, maxEnemies - this.enemies.length);
+    const count = Math.min(room, this.diff.alarmCount + (this.playerMode === 'coop' ? 1 : 0));
     const anchor = this.players.find((p) => !p.downed) || this.players[0];
 
     for (let i = 0; i < count; i++) {
@@ -789,13 +791,20 @@ export class FoodlandGame {
   }
 
   addPopup(x, y, text, color = '#ffd84d') {
+    if (this.popups.length >= 24) this.popups.shift();
     this.popups.push({ x, y, text, color, life: 0.78, maxLife: 0.78 });
-    this._netPopups.push([Math.round(x), Math.round(y), text, color]);
+    if (this._netPopups.length < 12) this._netPopups.push([Math.round(x), Math.round(y), text, color]);
   }
 
   burstParticles(x, y, color, count = 10) {
-    this._netBursts.push([Math.round(x), Math.round(y), color, Math.min(count, 16)]);
-    for (let i = 0; i < count; i++) {
+    const cappedCount = Math.min(count, 14);
+    if (this._netBursts.length < 10) {
+      this._netBursts.push([Math.round(x), Math.round(y), color, Math.min(cappedCount, 10)]);
+    }
+    const maxParticles = 120;
+    const overflow = this.particles.length + cappedCount - maxParticles;
+    if (overflow > 0) this.particles.splice(0, overflow);
+    for (let i = 0; i < cappedCount; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = 75 + Math.random() * 185;
       this.particles.push({
@@ -805,7 +814,7 @@ export class FoodlandGame {
         vy: Math.sin(a) * spd,
         r: 3 + Math.random() * 4.5,
         color,
-        life: 0.38 + Math.random() * 0.25,
+        life: 0.36 + Math.random() * 0.22,
       });
     }
   }
@@ -1881,7 +1890,10 @@ export class FoodlandGame {
 
     if (Array.isArray(s.br)) {
       for (const [x, y, color, count] of s.br) {
-        for (let i = 0; i < count; i++) {
+        const capped = Math.min(count, 10);
+        const overflow = this.particles.length + capped - 120;
+        if (overflow > 0) this.particles.splice(0, overflow);
+        for (let i = 0; i < capped; i++) {
           const a = Math.random() * Math.PI * 2;
           const spd = 75 + Math.random() * 170;
           this.particles.push({
@@ -2032,22 +2044,33 @@ export class FoodlandGame {
     ctx.save();
     const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake * 2 : 0;
     const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake * 2 : 0;
-    ctx.scale(this.camera.zoom, this.camera.zoom);
-    ctx.translate(-Math.round(this.camera.x) + sx, -Math.round(this.camera.y) + sy);
+    const zoom = this.camera.zoom;
+    const camX = Math.round(this.camera.x);
+    const camY = Math.round(this.camera.y);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-camX + sx, -camY + sy);
+
+    // Viewport culling bounds in world coordinates (skips drawing offscreen obstacles/enemies/tiles!)
+    const pad = 110;
+    const visMinX = camX - pad;
+    const visMinY = camY - pad;
+    const visMaxX = camX + viewW / zoom + pad;
+    const visMaxY = camY + viewH / zoom + pad;
 
     if (this.playerMode === 'vs') {
       this._renderVSGround(ctx);
     } else {
-      this._renderCampaignGround(ctx);
+      this._renderCampaignGround(ctx, visMinX, visMinY, visMaxX, visMaxY);
     }
 
     for (const ob of this.obstacles) {
+      if (ob.x < visMinX || ob.x > visMaxX || ob.y < visMinY || ob.y > visMaxY) continue;
       if (ob.kind === 'fryTower') drawFryTower(ctx, ob.x, ob.y, 1.05);
       else drawBroccoliTree(ctx, ob.x, ob.y, 1.05);
     }
 
     for (const c of this.crates) {
-      if (c.broken) continue;
+      if (c.broken || c.x < visMinX || c.x > visMaxX || c.y < visMinY || c.y > visMaxY) continue;
       ctx.save();
       if (c.hitFlash > 0) ctx.globalAlpha = 0.65;
       drawObjectiveCrate(ctx, c.x, c.y, this.side, this.time + c.id, c.hp / c.maxHp);
@@ -2055,6 +2078,7 @@ export class FoodlandGame {
     }
 
     for (const pk of this.pickups) {
+      if (pk.x < visMinX || pk.x > visMaxX || pk.y < visMinY || pk.y > visMaxY) continue;
       const bob = Math.sin(this.time * 6 + pk.x) * 4;
       ctx.save();
       ctx.translate(pk.x, pk.y + bob);
@@ -2089,6 +2113,7 @@ export class FoodlandGame {
     }
 
     for (const e of this.enemies) {
+      if (e.x < visMinX || e.x > visMaxX || e.y < visMinY || e.y > visMaxY) continue;
       ctx.save();
       if (e.hitFlash > 0) ctx.globalAlpha = 0.55;
 
@@ -2268,6 +2293,7 @@ export class FoodlandGame {
     }
 
     for (const pr of this.projectiles) {
+      if (pr.x < visMinX || pr.x > visMaxX || pr.y < visMinY || pr.y > visMaxY) continue;
       ctx.fillStyle = pr.color;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.5;
@@ -2284,26 +2310,26 @@ export class FoodlandGame {
     }
 
     for (const pt of this.particles) {
+      if (pt.x < visMinX || pt.x > visMaxX || pt.y < visMinY || pt.y > visMaxY) continue;
       ctx.fillStyle = pt.color;
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
     }
 
-    ctx.font = '900 18px "Trebuchet MS", sans-serif';
-    ctx.textAlign = 'center';
-    for (const pop of this.popups) {
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
+    if (this.popups.length > 0) {
+      ctx.font = '900 18px "Trebuchet MS", sans-serif';
+      ctx.textAlign = 'center';
       ctx.strokeStyle = INK;
       ctx.lineWidth = 4;
-      ctx.strokeText(pop.text, pop.x, pop.y);
-      ctx.fillStyle = pop.color;
-      ctx.fillText(pop.text, pop.x, pop.y);
-      ctx.restore();
+      for (const pop of this.popups) {
+        if (pop.x < visMinX || pop.x > visMaxX || pop.y < visMinY || pop.y > visMaxY) continue;
+        ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
+        ctx.strokeText(pop.text, pop.x, pop.y);
+        ctx.fillStyle = pop.color;
+        ctx.fillText(pop.text, pop.x, pop.y);
+      }
+      ctx.globalAlpha = 1;
     }
 
     ctx.restore();
@@ -2427,17 +2453,21 @@ export class FoodlandGame {
     ctx.restore();
   }
 
-  _renderCampaignGround(ctx) {
+  _renderCampaignGround(ctx, visMinX = 0, visMinY = 0, visMaxX = this.worldW, visMaxY = this.worldH) {
     const isHealthy = this.side === 'healthy';
     if (this.storyChapter === 3) {
       // Royal Throne Yard Duel Arena!
       ctx.fillStyle = isHealthy ? '#7f1d1d' : '#166534';
       ctx.fillRect(0, 0, this.worldW, this.worldH);
       ctx.fillStyle = isHealthy ? '#991b1b' : '#15803d';
-      for (let gx = 0; gx < this.worldW; gx += 110) {
-        for (let gy = 0; gy < this.worldH; gy += 110) {
+      ctx.globalAlpha = 0.25;
+      const startX = Math.max(0, Math.floor(visMinX / 110) * 110);
+      const endX = Math.min(this.worldW, visMaxX);
+      const startY = Math.max(0, Math.floor(visMinY / 110) * 110);
+      const endY = Math.min(this.worldH, visMaxY);
+      for (let gx = startX; gx < endX; gx += 110) {
+        for (let gy = startY; gy < endY; gy += 110) {
           if (((gx + gy) / 110) % 2 === 0) {
-            ctx.globalAlpha = 0.25;
             ctx.fillRect(gx, gy, 110, 110);
           }
         }
@@ -2456,13 +2486,17 @@ export class FoodlandGame {
     }
 
     ctx.fillStyle = isHealthy ? '#d97706' : '#4ade80';
-    ctx.fillRect(0, 0, this.worldW, this.worldH);
+    ctx.fillRect(Math.max(0, visMinX), Math.max(0, visMinY), Math.min(this.worldW, visMaxX) - Math.max(0, visMinX), Math.min(this.worldH, visMaxY) - Math.max(0, visMinY));
 
     ctx.fillStyle = isHealthy ? '#b45309' : '#22c55e';
-    for (let gx = 0; gx < this.worldW; gx += 120) {
-      for (let gy = 0; gy < this.worldH; gy += 120) {
+    ctx.globalAlpha = 0.16;
+    const startX = Math.max(0, Math.floor(visMinX / 120) * 120);
+    const endX = Math.min(this.worldW, visMaxX);
+    const startY = Math.max(0, Math.floor(visMinY / 120) * 120);
+    const endY = Math.min(this.worldH, visMaxY);
+    for (let gx = startX; gx < endX; gx += 120) {
+      for (let gy = startY; gy < endY; gy += 120) {
         if (((gx + gy) / 120) % 2 === 0) {
-          ctx.globalAlpha = 0.16;
           ctx.fillRect(gx, gy, 120, 120);
         }
       }

@@ -1,12 +1,12 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=15';
-import { sfx } from './audio.js?v=15';
-import { CutscenePlayer } from './cutscenes.js?v=15';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=15';
-import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=15';
-import { AccountStore, makeEmptyUpgrades } from './accounts.js?v=15';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=16';
+import { sfx } from './audio.js?v=16';
+import { CutscenePlayer } from './cutscenes.js?v=16';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=16';
+import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=16';
+import { AccountStore, makeEmptyUpgrades } from './accounts.js?v=16';
 
 const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d');
+const ctx = canvas.getContext('2d', { alpha: false });
 
 // UI Elements
 const titleOverlay = document.getElementById('titleOverlay');
@@ -1004,12 +1004,18 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearInputs();
 });
 
+let viewW = window.innerWidth;
+let viewH = window.innerHeight;
+let bgDrawAccum = 1;
 function resizeCanvas() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
+  viewW = window.innerWidth;
+  viewH = window.innerHeight;
+  bgDrawAccum = 1;
+  // Cap DPR at 1.5 (1.25 on wide screens) to avoid 4x Retina pixel fill lag while staying crisp!
+  const maxDpr = viewW > 1100 ? 1.25 : 1.5;
+  const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+  canvas.width = Math.round(viewW * dpr);
+  canvas.height = Math.round(viewH * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 window.addEventListener('resize', resizeCanvas);
@@ -1467,6 +1473,8 @@ function formatHearts(p, prefix = '') {
   return `${prefix}${full}${empty}`;
 }
 
+let lastHudObj = '';
+let lastHudScore = '';
 function updateHUD() {
   if (!game) return;
   const isMulti = game.players.length > 1;
@@ -1481,10 +1489,21 @@ function updateHUD() {
   }
   game.players.forEach((p, idx) => {
     const pill = hudHeartsWrap.children[idx];
-    if (pill) pill.textContent = formatHearts(p, isMulti ? `P${p.id} ` : '');
+    if (pill) {
+      const nextText = formatHearts(p, isMulti ? `P${p.id} ` : '');
+      if (pill.textContent !== nextText) pill.textContent = nextText;
+    }
   });
-  hudObjective.textContent = game.objectiveText;
-  hudScore.textContent = `Score: ${game.score}`;
+  const nextObj = game.objectiveText;
+  if (nextObj !== lastHudObj) {
+    lastHudObj = nextObj;
+    hudObjective.textContent = nextObj;
+  }
+  const nextScore = `Score: ${game.score}`;
+  if (nextScore !== lastHudScore) {
+    lastHudScore = nextScore;
+    hudScore.textContent = nextScore;
+  }
 }
 
 // Mode & Difficulty selector buttons
@@ -1773,8 +1792,7 @@ function loop(ts) {
 
   const dt = Math.min(0.05, (ts - lastTs) / 1000);
   lastTs = ts;
-  const viewW = window.innerWidth;
-  const viewH = window.innerHeight;
+  const modalOpen = helpDialog.open || closetDialog.open || shopDialog.open || accountDialog.open || onlineDialog.open;
 
   if (mode === 'title' || mode === 'end') {
     if (mode === 'end' && net.isHost && lastHostPhaseMsg?.type === 'end') {
@@ -1784,13 +1802,20 @@ function loop(ts) {
         net.send(lastHostPhaseMsg);
       }
     }
-    bgTime += reducedMotion ? dt * 0.2 : dt;
-    drawFoodlandBackdrop(ctx, viewW, viewH, bgTime);
+    if (!modalOpen) {
+      bgTime += reducedMotion ? dt * 0.2 : dt;
+      bgDrawAccum += dt;
+      // Smooth 30fps starfield/planet bobbing saves ~50% GPU/CPU on menus!
+      if (bgDrawAccum >= 1 / 30) {
+        bgDrawAccum = 0;
+        drawFoodlandBackdrop(ctx, viewW, viewH, bgTime);
+      }
+    }
     return;
   }
 
   if (mode === 'cutscene' && cutscene) {
-    if (!helpDialog.open && !closetDialog.open && !shopDialog.open && !accountDialog.open && !onlineDialog.open && !net.isGuest) {
+    if (!modalOpen && !net.isGuest) {
       cutscene.update(dt);
     } else if (net.isGuest) {
       cutscene.panelTime += dt;
@@ -1804,7 +1829,7 @@ function loop(ts) {
         sendGuestInputNow();
       }
     } else {
-      if (!helpDialog.open && !closetDialog.open && !shopDialog.open && !accountDialog.open && !onlineDialog.open) {
+      if (!modalOpen) {
         game.update(dt, playerInputs, viewW, viewH);
       }
       if (mode === 'playing' && game && net.isHost) {
@@ -1820,6 +1845,7 @@ function loop(ts) {
   // Render based on CURRENT mode (handles mid-frame Day 1 -> Day 2 -> Day 3 -> Epilogue -> End transitions safely!)
   if (mode === 'title' || mode === 'end') {
     bgTime += reducedMotion ? dt * 0.2 : dt;
+    bgDrawAccum = 0;
     drawFoodlandBackdrop(ctx, viewW, viewH, bgTime);
   } else if (mode === 'cutscene' && cutscene) {
     cutscene.render(ctx, viewW, viewH);

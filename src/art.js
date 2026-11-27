@@ -1839,6 +1839,13 @@ export function drawSpeechBubble(ctx, x, y, w, h, tailX, tailY, text, opts = {})
 }
 
 // Ringed Planet Foodland for Title Screen background!
+const BACKDROP_STARS = Array.from({ length: 55 }, (_, i) => ({
+  fx: (i * 197.3) % 1,
+  fy: ((i * 313.7) % 1) * 0.72,
+  r: (i % 3) + 1,
+  phase: i,
+}));
+
 export function drawFoodlandBackdrop(ctx, w, h, time) {
   // Deep space sky
   const grad = ctx.createLinearGradient(0, 0, 0, h);
@@ -1848,17 +1855,14 @@ export function drawFoodlandBackdrop(ctx, w, h, time) {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Twinkling stars
-  for (let i = 0; i < 65; i++) {
-    const sx = ((i * 197.3) % 1) * w;
-    const sy = ((i * 313.7) % 1) * h * 0.72;
-    const twinkle = 0.45 + 0.55 * Math.sin(time * 2.2 + i);
-    ctx.fillStyle = `rgba(255, 253, 224, ${twinkle.toFixed(2)})`;
-    const r = (i % 3) + 1;
-    ctx.beginPath();
-    ctx.arc(sx, sy, r, 0, Math.PI * 2);
-    ctx.fill();
+  // Twinkling stars (zero per-star string allocations!)
+  ctx.fillStyle = '#fffde0';
+  for (let i = 0; i < BACKDROP_STARS.length; i++) {
+    const st = BACKDROP_STARS[i];
+    ctx.globalAlpha = 0.45 + 0.55 * Math.sin(time * 2.2 + st.phase);
+    ctx.fillRect(st.fx * w, st.fy * h, st.r * 1.8, st.r * 1.8);
   }
+  ctx.globalAlpha = 1;
 
   // Ringed planet Foodland centered in upper sky (higher & compact on narrow portrait screens)
   const isCompact = w < 620;
