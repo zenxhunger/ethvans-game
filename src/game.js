@@ -341,6 +341,7 @@ export class FoodlandGame {
     this.bossUnlocked = this.storyChapter === 3;
     this.boss = null;
     this.mouseScreen = { active: false, x: 0, y: 0 };
+    this._nextEnemyId = 1;
     this._netPopups = [];
     this._netBursts = [];
 
@@ -714,6 +715,7 @@ export class FoodlandGame {
     const speedBase = charger ? 72 : ranged ? 74 : rusher ? 98 : 82;
 
     this.enemies.push({
+      id: this._nextEnemyId++,
       x,
       y,
       homeX: x,
@@ -885,6 +887,7 @@ export class FoodlandGame {
     const shotDmg = 2 + (p.gunBonus || 0);
 
     for (const a of angles) {
+      if (this.projectiles.length >= 60) this.projectiles.shift();
       const dx = Math.cos(a);
       const dy = Math.sin(a);
       this.projectiles.push({
@@ -1740,16 +1743,15 @@ export class FoodlandGame {
     this._updateCamera(dt, viewW, viewH);
   }
 
-  // Host exports compact state snapshot (~24Hz) for Online Guest
+  // Host exports compact state snapshot (~15Hz) for Online Guest (with velocities for 60fps interpolation!)
   getNetSnapshot() {
     const pops = this._netPopups.splice(0);
     const bursts = this._netBursts.splice(0);
-    return {
+    const snap = {
       t: Math.round(this.time * 100) / 100,
       sc: this.score,
-      bt: this.bannerText,
       btm: Math.round(this.bannerTimer * 10) / 10,
-      bu: this.bossUnlocked,
+      bu: this.bossUnlocked ? 1 : 0,
       vs: this.vsScores,
       pl: this.players.map((p) => ({
         x: Math.round(p.x),
@@ -1772,7 +1774,7 @@ export class FoodlandGame {
       })),
       cr: this.crates.map((c) => [c.hp, c.broken ? 1 : 0, c.hitFlash > 0 ? 1 : 0]),
       en: this.enemies.map((e) => [
-        Math.round(e.x), Math.round(e.y), e.kind, e.team, e.r,
+        e.id, Math.round(e.x), Math.round(e.y), e.kind, e.team, e.r,
         e.hp, e.maxHp, e.facing, Math.round(e.walk * 10) / 10,
         e.telegraphTimer > 0 ? 1 : 0, e.hitFlash > 0 ? 1 : 0,
       ]),
@@ -1788,24 +1790,29 @@ export class FoodlandGame {
         er: this.boss.enraged ? 1 : 0,
         al: this.boss.alive ? 1 : 0,
       } : null,
-      pr: this.projectiles.map((pr) => [
-        Math.round(pr.x), Math.round(pr.y), pr.r, pr.color, pr.coreColor || '',
+      pr: this.projectiles.slice(-45).map((pr) => [
+        Math.round(pr.x), Math.round(pr.y), Math.round(pr.vx || 0), Math.round(pr.vy || 0),
+        pr.r, pr.color, pr.coreColor || '',
       ]),
       pk: this.pickups.map((pk) => [Math.round(pk.x), Math.round(pk.y), pk.kind]),
       pop: pops,
       br: bursts,
-      sd: this.storyDialogue
-        ? [this.storyDialogue.speaker, this.storyDialogue.title, this.storyDialogue.text, Math.round(this.storyDialogue.timer * 10) / 10]
-        : null,
     };
+    if (this.bannerTimer > 0 && this.bannerText) snap.bt = this.bannerText;
+    if (this.storyDialogue) {
+      snap.sd = [this.storyDialogue.speaker, this.storyDialogue.title, this.storyDialogue.text, Math.round(this.storyDialogue.timer * 10) / 10];
+    } else {
+      snap.sd = null;
+    }
+    return snap;
   }
 
-  // Online Guest applies Host state snapshot cleanly
+  // Online Guest applies Host state snapshot with smooth interpolation targets!
   applyNetSnapshot(s) {
     if (!s) return;
     this.time = s.t ?? this.time;
     this.score = s.sc ?? this.score;
-    this.bannerText = s.bt ?? this.bannerText;
+    if (s.bt) this.bannerText = s.bt;
     this.bannerTimer = s.btm ?? 0;
     this.bossUnlocked = Boolean(s.bu);
     if (s.vs) this.vsScores = { ...s.vs };
@@ -1820,8 +1827,12 @@ export class FoodlandGame {
       s.pl.forEach((sp, i) => {
         const p = this.players[i];
         if (!p) return;
-        p.x = sp.x;
-        p.y = sp.y;
+        if (Math.hypot(sp.x - p.x, sp.y - p.y) > 180 || p._tx === undefined) {
+          p.x = sp.x;
+          p.y = sp.y;
+        }
+        p._tx = sp.x;
+        p._ty = sp.y;
         p.hp = sp.hp;
         p.maxHp = sp.mhp;
         p.facing = sp.f;
@@ -1852,16 +1863,29 @@ export class FoodlandGame {
     }
 
     if (Array.isArray(s.en)) {
-      this.enemies = s.en.map(([x, y, kind, team, r, hp, maxHp, facing, walk, tg, hf]) => ({
-        x, y, kind, team, r, hp, maxHp, facing, walk,
-        telegraphTimer: tg ? 0.2 : 0,
-        hitFlash: hf ? 0.12 : 0,
-      }));
+      const prevById = new Map();
+      for (const old of this.enemies) {
+        if (old.id != null) prevById.set(old.id, old);
+      }
+      this.enemies = s.en.map(([id, x, y, kind, team, r, hp, maxHp, facing, walk, tg, hf]) => {
+        const prev = prevById.get(id);
+        const curX = prev && Math.hypot(x - prev.x, y - prev.y) < 160 ? prev.x : x;
+        const curY = prev && Math.hypot(x - prev.x, y - prev.y) < 160 ? prev.y : y;
+        return {
+          id, x: curX, y: curY, _tx: x, _ty: y, kind, team, r, hp, maxHp, facing, walk,
+          telegraphTimer: tg ? 0.2 : 0,
+          hitFlash: hf ? 0.12 : 0,
+        };
+      });
     }
 
     if (s.bs && this.boss) {
-      this.boss.x = s.bs.x;
-      this.boss.y = s.bs.y;
+      if (Math.hypot(s.bs.x - this.boss.x, s.bs.y - this.boss.y) > 200 || this.boss._tx === undefined) {
+        this.boss.x = s.bs.x;
+        this.boss.y = s.bs.y;
+      }
+      this.boss._tx = s.bs.x;
+      this.boss._ty = s.bs.y;
       this.boss.hp = s.bs.hp;
       this.boss.maxHp = s.bs.mhp;
       this.boss.facing = s.bs.f;
@@ -1873,8 +1897,8 @@ export class FoodlandGame {
     }
 
     if (Array.isArray(s.pr)) {
-      this.projectiles = s.pr.map(([x, y, r, color, coreColor]) => ({
-        x, y, r, color, coreColor: coreColor || null,
+      this.projectiles = s.pr.map(([x, y, vx, vy, r, color, coreColor]) => ({
+        x, y, vx, vy, r, color, coreColor: coreColor || null,
       }));
     }
 
@@ -1884,6 +1908,7 @@ export class FoodlandGame {
 
     if (Array.isArray(s.pop)) {
       for (const [x, y, text, color] of s.pop) {
+        if (this.popups.length >= 24) this.popups.shift();
         this.popups.push({ x, y, text, color, life: 0.75, maxLife: 0.75 });
       }
     }
@@ -1905,13 +1930,37 @@ export class FoodlandGame {
     }
   }
 
-  // Lightweight local visual tick for Online Guest (particles, popups, camera)
+  // Smooth 60 FPS interpolation & projectile motion for Online Guests between Host snapshots!
   updateRemoteVisuals(dt, viewW, viewH) {
     this.time += dt;
     if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - dt);
     if (this.storyDialogue) {
       this.storyDialogue.timer -= dt;
       if (this.storyDialogue.timer <= 0) this.storyDialogue = null;
+    }
+    const lerp = Math.min(1, dt * 18);
+    for (const p of this.players) {
+      if (p._tx !== undefined) {
+        p.x += (p._tx - p.x) * lerp;
+        p.y += (p._ty - p.y) * lerp;
+      }
+      if (p.slashTimer > 0) p.slashTimer = Math.max(0, p.slashTimer - dt);
+    }
+    for (const e of this.enemies) {
+      if (e._tx !== undefined) {
+        e.x += (e._tx - e.x) * lerp;
+        e.y += (e._ty - e.y) * lerp;
+      }
+    }
+    if (this.boss && this.boss._tx !== undefined) {
+      this.boss.x += (this.boss._tx - this.boss.x) * lerp;
+      this.boss.y += (this.boss._ty - this.boss.y) * lerp;
+    }
+    for (const pr of this.projectiles) {
+      if (pr.vx || pr.vy) {
+        pr.x += pr.vx * dt;
+        pr.y += pr.vy * dt;
+      }
     }
     for (const pt of this.particles) {
       pt.x += pt.vx * dt;
@@ -1963,7 +2012,7 @@ export class FoodlandGame {
       }
       const spreadX = (maxX - minX) + 340;
       const spreadY = (maxY - minY) + 270;
-      targetZoom = clamp(Math.min(viewW / spreadX, viewH / spreadY, 1), 0.65, 1);
+      targetZoom = clamp(Math.min(viewW / spreadX, viewH / spreadY, 1), 0.78, 1);
     }
     this.camera.zoom += (targetZoom - this.camera.zoom) * Math.min(1, dt * 6);
 

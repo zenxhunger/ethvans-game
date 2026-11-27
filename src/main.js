@@ -1,9 +1,9 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=17';
-import { sfx } from './audio.js?v=17';
-import { CutscenePlayer } from './cutscenes.js?v=17';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=17';
-import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=17';
-import { AccountStore, makeEmptyUpgrades } from './accounts.js?v=17';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=18';
+import { sfx } from './audio.js?v=18';
+import { CutscenePlayer } from './cutscenes.js?v=18';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=18';
+import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=18';
+import { AccountStore, makeEmptyUpgrades } from './accounts.js?v=18';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -728,8 +728,12 @@ function shouldApplyPhase(msg) {
   return true;
 }
 
-function sendGuestInputNow() {
+let lastGuestInputSig = '';
+function sendGuestInputNow(force = false) {
   if (!net.isGuest || mode !== 'playing') return;
+  const sig = `${guestLocalInput.up ? 1 : 0}${guestLocalInput.down ? 1 : 0}${guestLocalInput.left ? 1 : 0}${guestLocalInput.right ? 1 : 0}${guestLocalInput.aimLeft ? 1 : 0}${guestLocalInput.aimRight ? 1 : 0}${guestLocalInput.slash ? 1 : 0}${guestLocalInput.shoot ? 1 : 0}${guestLocalInput.shield ? 1 : 0}`;
+  if (!force && sig === lastGuestInputSig) return;
+  lastGuestInputSig = sig;
   net.send({
     type: 'input',
     up: guestLocalInput.up,
@@ -1062,8 +1066,8 @@ function resizeCanvas() {
   viewW = window.innerWidth;
   viewH = window.innerHeight;
   bgDrawAccum = 1;
-  // Cap DPR at 1.5 (1.25 on wide screens) to avoid 4x Retina pixel fill lag while staying crisp!
-  const maxDpr = viewW > 1100 ? 1.25 : 1.5;
+  // Keep crisp 1:1 on large screens (cuts Retina 4x pixel fill lag in Co-Op!) and 1.25x on phones
+  const maxDpr = viewW >= 1000 ? 1 : 1.25;
   const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
   canvas.width = Math.round(viewW * dpr);
   canvas.height = Math.round(viewH * dpr);
@@ -1720,6 +1724,10 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (mode !== 'playing') return;
+  if (e.repeat) {
+    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    return;
+  }
   handleKey(e, true);
 }, true);
 
@@ -1875,9 +1883,9 @@ function loop(ts) {
     if (net.isGuest) {
       game.updateRemoteVisuals(dt, viewW, viewH);
       netInputAccum += dt;
-      if (netInputAccum >= 1 / 15) {
+      if (netInputAccum >= 1 / 10) {
         netInputAccum = 0;
-        sendGuestInputNow();
+        sendGuestInputNow(true);
       }
     } else {
       if (!modalOpen) {

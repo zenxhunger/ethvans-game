@@ -974,12 +974,25 @@ export function drawBroccoliChar(ctx, x, y, opts = {}) {
   ctx.restore();
 }
 
-// Fluffy Broccoli Tree scenery (Healthy Side landmark!)
-export function drawBroccoliTree(ctx, x, y, scale = 1) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
+// Offscreen sprite cache for static scenic obstacles (cuts 400+ vector ops/frame down to instant GPU blits!)
+const PROP_SPRITE_CACHE = {};
+function getCachedPropSprite(key, w, h, ox, oy, drawFn) {
+  if (typeof document === 'undefined') return null;
+  if (PROP_SPRITE_CACHE[key]) return PROP_SPRITE_CACHE[key];
+  const res = 1.5;
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * res);
+  c.height = Math.round(h * res);
+  const sctx = c.getContext('2d');
+  if (!sctx) return null;
+  sctx.scale(res, res);
+  sctx.translate(ox, oy);
+  drawFn(sctx);
+  PROP_SPRITE_CACHE[key] = { canvas: c, w, h, ox, oy };
+  return PROP_SPRITE_CACHE[key];
+}
 
+function renderBroccoliTreeVector(ctx) {
   // Ground shadow
   ctx.fillStyle = 'rgba(0,0,0,0.16)';
   ctx.beginPath();
@@ -1027,6 +1040,19 @@ export function drawBroccoliTree(ctx, x, y, scale = 1) {
     ctx.fill();
     ctx.stroke();
   }
+}
+
+// Fluffy Broccoli Tree scenery (Healthy Side landmark!)
+export function drawBroccoliTree(ctx, x, y, scale = 1) {
+  const spr = getCachedPropSprite('broccoliTree', 120, 140, 60, 76, renderBroccoliTreeVector);
+  if (spr) {
+    ctx.drawImage(spr.canvas, x - spr.ox * scale, y - spr.oy * scale, spr.w * scale, spr.h * scale);
+    return;
+  }
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  renderBroccoliTreeVector(ctx);
   ctx.restore();
 }
 
@@ -1434,12 +1460,7 @@ export function drawFries(ctx, x, y, opts = {}) {
   ctx.restore();
 }
 
-// Giant Fry Tower prop for Junk Kingdom
-export function drawFryTower(ctx, x, y, scale = 1) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-
+function renderFryTowerVector(ctx) {
   ctx.fillStyle = 'rgba(0,0,0,0.2)';
   ctx.beginPath();
   ctx.ellipse(0, 42, 34, 11, 0, 0, Math.PI * 2);
@@ -1475,7 +1496,19 @@ export function drawFryTower(ctx, x, y, scale = 1) {
   ctx.quadraticCurveTo(-8, -6, 0, 14);
   ctx.quadraticCurveTo(8, -6, 14, 24);
   ctx.stroke();
+}
 
+// Giant Fry Tower prop for Junk Kingdom
+export function drawFryTower(ctx, x, y, scale = 1) {
+  const spr = getCachedPropSprite('fryTower', 110, 140, 55, 76, renderFryTowerVector);
+  if (spr) {
+    ctx.drawImage(spr.canvas, x - spr.ox * scale, y - spr.oy * scale, spr.w * scale, spr.h * scale);
+    return;
+  }
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  renderFryTowerVector(ctx);
   ctx.restore();
 }
 
