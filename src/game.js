@@ -123,6 +123,51 @@ export function getCharacterDef(side, id) {
   return list.find((c) => c.id === id) || list[0];
 }
 
+// Single source of truth for Foodland Shop upgrades (saved per player P1-P4!)
+export const SHOP_UPGRADES = [
+  {
+    id: 'hp',
+    icon: '❤️',
+    name: 'Extra Hearts',
+    desc: '+1 Max HP every battle',
+    costs: [40, 80, 140],
+  },
+  {
+    id: 'sword',
+    icon: '⚔️',
+    name: 'Super Blade',
+    desc: '+1 Sword damage',
+    costs: [50, 100, 160],
+  },
+  {
+    id: 'gun',
+    icon: '🔫',
+    name: 'Turbo Blaster',
+    desc: '+1 Shot damage & faster fire',
+    costs: [55, 110, 175],
+  },
+  {
+    id: 'speed',
+    icon: '👟',
+    name: 'Rocket Sneakers',
+    desc: '+10% Move speed',
+    costs: [45, 90, 150],
+  },
+  {
+    id: 'shield',
+    icon: '🛡️',
+    name: 'Super Shield',
+    desc: '+25% Shield stamina & recharge',
+    costs: [45, 90, 150],
+  },
+];
+
+export const COIN_REWARDS = {
+  easy: { chapter: 30, bossBonus: 50, vsWin: 60 },
+  medium: { chapter: 50, bossBonus: 80, vsWin: 80 },
+  hard: { chapter: 75, bossBonus: 120, vsWin: 100 },
+};
+
 export const DIFFICULTIES = {
   easy: {
     key: 'easy',
@@ -195,6 +240,7 @@ export class FoodlandGame {
     storyChapter = null,
     vsTeams = null,
     rosterChoices = null,
+    shopUpgrades = null,
     onEnd,
     reducedMotion = false,
   }) {
@@ -202,6 +248,7 @@ export class FoodlandGame {
     this.playerMode = playerMode;
     this.storyChapter = playerMode !== 'vs' ? storyChapter : null;
     this.diff = DIFFICULTIES[difficulty] || DIFFICULTIES.medium;
+    this.shopUpgrades = shopUpgrades || {};
     this.onEnd = onEnd;
     this.reducedMotion = reducedMotion;
 
@@ -387,7 +434,15 @@ export class FoodlandGame {
 
   _makePlayer(id, x, y, side, avatar, team, baseMaxHp) {
     const def = getCharacterDef(side, avatar);
-    const maxHp = baseMaxHp + def.bonusHp;
+    const upg = this.shopUpgrades?.[`p${id}`] || {};
+    const hpLvl = Math.max(0, Math.min(3, upg.hp || 0));
+    const swordLvl = Math.max(0, Math.min(3, upg.sword || 0));
+    const gunLvl = Math.max(0, Math.min(3, upg.gun || 0));
+    const speedLvl = Math.max(0, Math.min(3, upg.speed || 0));
+    const shieldLvl = Math.max(0, Math.min(3, upg.shield || 0));
+
+    const maxHp = baseMaxHp + def.bonusHp + hpLvl;
+    const maxShieldEnergy = 100 + shieldLvl * 25;
     return {
       id,
       x,
@@ -397,6 +452,13 @@ export class FoodlandGame {
       avatar: def.id,
       charName: def.name,
       charDef: def,
+      upgrades: { hp: hpLvl, sword: swordLvl, gun: gunLvl, speed: speedLvl, shield: shieldLvl },
+      swordBonus: (def.swordBonus || 0) + swordLvl,
+      gunBonus: gunLvl,
+      fireCooldownBase: Math.max(0.13, (def.fireCooldown || 0.27) - gunLvl * 0.025),
+      speedMult: (def.speedMult || 1) * (1 + speedLvl * 0.1),
+      shieldRegenMult: (def.shieldRegenMult || 1) * (1 + shieldLvl * 0.25),
+      maxShieldEnergy,
       team,
       hp: maxHp,
       maxHp,
@@ -410,7 +472,7 @@ export class FoodlandGame {
       slashAngle: 0,
       shootCooldown: 0,
       shielding: false,
-      shieldEnergy: 100,
+      shieldEnergy: maxShieldEnergy,
       shieldBroken: 0,
       downed: false,
       reviveProgress: 0,
@@ -706,11 +768,11 @@ export class FoodlandGame {
     const reach = 78;
     const sx = p.x + Math.cos(p.slashAngle) * 38;
     const sy = p.y + Math.sin(p.slashAngle) * 38;
-    const swordEnemyDmg = 4 + (p.charDef?.swordBonus || 0);
+    const swordEnemyDmg = 4 + (p.swordBonus ?? p.charDef?.swordBonus ?? 0);
 
     for (const c of this.crates) {
       if (!c.broken && Math.hypot(c.x - sx, c.y - sy) < reach) {
-        this._damageCrate(c, 2 + (p.charDef?.swordBonus > 0 ? 1 : 0));
+        this._damageCrate(c, 2 + ((p.swordBonus ?? p.charDef?.swordBonus ?? 0) > 0 ? 1 : 0));
       }
     }
 
@@ -727,10 +789,11 @@ export class FoodlandGame {
     }
 
     if (this.playerMode === 'vs') {
+      const pvpSwordDmg = 2 + ((p.upgrades?.sword || 0) >= 2 ? 1 : 0);
       for (const other of this.players) {
         if (other !== p && other.team !== p.team && !other.downed && other.respawnTimer <= 0) {
           if (Math.hypot(other.x - sx, other.y - sy) < reach + other.r * 0.5) {
-            this._hurtPlayer(other, 2, p.x, p.y);
+            this._hurtPlayer(other, pvpSwordDmg, p.x, p.y);
           }
         }
       }
@@ -742,13 +805,14 @@ export class FoodlandGame {
     if (!p || this.ended || p.downed || p.respawnTimer > 0 || p.shootCooldown > 0) return;
 
     p.activeWeapon = 'gun';
-    p.shootCooldown = p.charDef?.fireCooldown || 0.27;
+    p.shootCooldown = p.fireCooldownBase || p.charDef?.fireCooldown || 0.27;
     sfx.shoot();
 
     const baseAngle = p.aimAngle;
     const angles = p.tripleShotTimer > 0 ? [baseAngle - 0.22, baseAngle, baseAngle + 0.22] : [baseAngle];
     // Spinach Pistol fires leafy green bolts; Hot Dog Gun fires sizzling ketchup/mustard blasts!
     const isHealthy = p.side === 'healthy';
+    const shotDmg = 2 + (p.gunBonus || 0);
 
     for (const a of angles) {
       const dx = Math.cos(a);
@@ -759,7 +823,7 @@ export class FoodlandGame {
         vx: dx * 560,
         vy: dy * 560,
         r: p.charDef?.explosiveShots ? 10 : 8.5,
-        dmg: 2,
+        dmg: shotDmg,
         explosive: Boolean(p.charDef?.explosiveShots),
         team: p.team,
         ownerPlayer: p,
@@ -993,7 +1057,11 @@ export class FoodlandGame {
       storyChapter: this.storyChapter,
       vsWinner: extra.vsWinner || null,
       vsScores: { ...this.vsScores },
+      winningPlayerIds: this.playerMode === 'vs'
+        ? this.players.filter((pl) => pl.team === (extra.vsWinner === 1 ? 'p1' : 'p2')).map((pl) => pl.id)
+        : (extra.won ? this.players.map((pl) => pl.id) : []),
       playerMode: this.playerMode,
+      difficultyKey: this.diff.key,
       difficultyLabel: this.diff.label,
       side: this.side,
       score: this.score,
@@ -1074,7 +1142,7 @@ export class FoodlandGame {
         if (p.respawnTimer <= 0) {
           p.hp = p.maxHp;
           p.invuln = 1.6;
-          p.shieldEnergy = 100;
+          p.shieldEnergy = p.maxShieldEnergy || 100;
           p.shieldBroken = 0;
           p.x = p.spawnX ?? (p.team === 'p1' ? 140 : VS_W - 140);
           p.y = p.spawnY ?? VS_H / 2;
@@ -1086,6 +1154,7 @@ export class FoodlandGame {
       if (p.downed) return;
 
       // Shield stamina
+      const maxSh = p.maxShieldEnergy || 100;
       const wantsShield = Boolean(inp.shield) && p.shieldBroken <= 0 && p.shieldEnergy > 2;
       p.shielding = wantsShield;
       if (p.shielding) {
@@ -1096,7 +1165,7 @@ export class FoodlandGame {
           this.addPopup(p.x, p.y - 28, 'GUARD BREAK!', '#fca5a5');
         }
       } else if (p.shieldBroken <= 0) {
-        p.shieldEnergy = Math.min(100, p.shieldEnergy + 30 * (p.charDef?.shieldRegenMult || 1) * dt);
+        p.shieldEnergy = Math.min(maxSh, p.shieldEnergy + 30 * (p.shieldRegenMult || p.charDef?.shieldRegenMult || 1) * dt);
       }
 
       // Dedicated aim rotation keys (Q/E for P1, U/O for P2)
@@ -1120,7 +1189,7 @@ export class FoodlandGame {
       if (mag > 0) {
         mx /= mag;
         my /= mag;
-        const baseSpeed = (p.speedBoostTimer > 0 ? 335 : 262) * (p.charDef?.speedMult || 1);
+        const baseSpeed = (p.speedBoostTimer > 0 ? 335 : 262) * (p.speedMult || p.charDef?.speedMult || 1);
         const speed = p.shielding ? baseSpeed * 0.58 : baseSpeed;
         p.x += mx * speed * dt;
         p.y += my * speed * dt;
@@ -1178,9 +1247,9 @@ export class FoodlandGame {
           downP.reviveProgress += dt / 2.0;
           if (downP.reviveProgress >= 1) {
             downP.downed = false;
-            downP.hp = 3;
+            downP.hp = Math.min(downP.maxHp, 3);
             downP.invuln = 1.6;
-            downP.shieldEnergy = 100;
+            downP.shieldEnergy = downP.maxShieldEnergy || 100;
             downP.reviveProgress = 0;
             sfx.revive();
             this.addPopup(downP.x, downP.y - 30, 'REVIVED!', '#86efac');
@@ -2049,12 +2118,13 @@ export class FoodlandGame {
         continue;
       }
 
-      if (p.shieldEnergy < 99 || p.shieldBroken > 0) {
+      const maxSh = p.maxShieldEnergy || 100;
+      if (p.shieldEnergy < maxSh - 1 || p.shieldBroken > 0) {
         ctx.save();
         ctx.fillStyle = '#1b1f2a';
         ctx.fillRect(p.x - 20, p.y + 39, 40, 6);
         ctx.fillStyle = p.shieldBroken > 0 ? '#ef4444' : '#38bdf8';
-        ctx.fillRect(p.x - 19, p.y + 40, 38 * (p.shieldEnergy / 100), 4);
+        ctx.fillRect(p.x - 19, p.y + 40, 38 * Math.min(1, p.shieldEnergy / maxSh), 4);
         ctx.restore();
       }
 

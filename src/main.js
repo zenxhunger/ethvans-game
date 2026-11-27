@@ -1,8 +1,8 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=11';
-import { sfx } from './audio.js?v=11';
-import { CutscenePlayer } from './cutscenes.js?v=11';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=11';
-import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=11';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=12';
+import { sfx } from './audio.js?v=12';
+import { CutscenePlayer } from './cutscenes.js?v=12';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=12';
+import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=12';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -32,6 +32,14 @@ const closetSubtitle = document.getElementById('closetSubtitle');
 const closetHealthyGrid = document.getElementById('closetHealthyGrid');
 const closetJunkGrid = document.getElementById('closetJunkGrid');
 const closetPlayerTabs = document.querySelectorAll('[data-closet-player]');
+
+const shopDialog = document.getElementById('shopDialog');
+const btnHomeShop = document.getElementById('btnHomeShop');
+const btnEndShop = document.getElementById('btnEndShop');
+const shopCoinBalance = document.getElementById('shopCoinBalance');
+const shopSubtitle = document.getElementById('shopSubtitle');
+const shopGrid = document.getElementById('shopGrid');
+const shopPlayerTabs = document.querySelectorAll('[data-shop-player]');
 
 const onlineDialog = document.getElementById('onlineDialog');
 const btnOnlineRoom = document.getElementById('btnOnlineRoom');
@@ -103,7 +111,7 @@ if (!('closedBy' in HTMLDialogElement.prototype)) {
   });
 }
 
-for (const dlg of [helpDialog, closetDialog, onlineDialog]) {
+for (const dlg of [helpDialog, closetDialog, shopDialog, onlineDialog]) {
   dlg.addEventListener('close', () => {
     dlg.returnValue = '';
   });
@@ -213,6 +221,159 @@ document.getElementById('btnHomeCloset').addEventListener('click', () => {
   renderCloset();
 });
 
+// Foodland Shop: per-player coins & permanent upgrades saved to localStorage (P1-P4)
+const SHOP_STORAGE_KEY = 'foodland_shop_v1';
+const makeEmptyUpgrades = () => ({ hp: 0, sword: 0, gun: 0, speed: 0, shield: 0 });
+const makeDefaultShopProfile = () => ({ coins: 0, upgrades: makeEmptyUpgrades() });
+const playerShop = {
+  p1: makeDefaultShopProfile(),
+  p2: makeDefaultShopProfile(),
+  p3: makeDefaultShopProfile(),
+  p4: makeDefaultShopProfile(),
+};
+const remoteShopUpgrades = {}; // Host-only map of online guest slot ('p2'..'p4') -> upgrades
+let shopEditingPlayer = 1;
+
+try {
+  const savedShop = JSON.parse(localStorage.getItem(SHOP_STORAGE_KEY) || 'null');
+  for (const k of ['p1', 'p2', 'p3', 'p4']) {
+    if (savedShop?.[k]) {
+      const c = Number(savedShop[k].coins);
+      if (Number.isFinite(c) && c >= 0) playerShop[k].coins = Math.floor(c);
+      if (savedShop[k].upgrades) {
+        for (const u of SHOP_UPGRADES) {
+          const lvl = Number(savedShop[k].upgrades[u.id]);
+          if (Number.isFinite(lvl)) {
+            playerShop[k].upgrades[u.id] = Math.max(0, Math.min(u.costs.length, Math.floor(lvl)));
+          }
+        }
+      }
+    }
+  }
+} catch {
+  // Ignore storage access errors in restricted contexts
+}
+
+function saveShop() {
+  try {
+    localStorage.setItem(SHOP_STORAGE_KEY, JSON.stringify(playerShop));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+function getActiveShopUpgrades() {
+  const out = {};
+  for (const k of ['p1', 'p2', 'p3', 'p4']) {
+    out[k] = (net.isHost && k !== 'p1' && remoteShopUpgrades[k])
+      ? { ...remoteShopUpgrades[k] }
+      : { ...playerShop[k].upgrades };
+  }
+  return out;
+}
+
+function updateShopButtonBadge() {
+  const activeSlot = net.isGuest ? net.mySlot : 1;
+  const coins = playerShop[`p${activeSlot}`]?.coins || 0;
+  btnHomeShop.textContent = `Shop (🪙 ${coins})`;
+}
+
+function awardCoinsToPlayer(slotNum, amount) {
+  if (!amount || amount <= 0) return;
+  const key = `p${slotNum}`;
+  if (!playerShop[key]) return;
+  playerShop[key].coins += amount;
+  saveShop();
+  updateShopButtonBadge();
+}
+
+function renderShop() {
+  shopPlayerTabs.forEach((tab) => {
+    tab.classList.toggle('is-selected', Number(tab.dataset.shopPlayer) === shopEditingPlayer);
+  });
+  const pKey = `p${shopEditingPlayer}`;
+  const profile = playerShop[pKey];
+  shopCoinBalance.textContent = `🪙 ${profile.coins} Coins`;
+  shopSubtitle.textContent = `Shopping for Player ${shopEditingPlayer} — upgrades stay saved on P${shopEditingPlayer} every time you play!`;
+
+  shopGrid.innerHTML = '';
+  for (const item of SHOP_UPGRADES) {
+    const lvl = profile.upgrades[item.id] || 0;
+    const maxLvl = item.costs.length;
+    const isMaxed = lvl >= maxLvl;
+    const nextCost = isMaxed ? 0 : item.costs[lvl];
+    const canAfford = !isMaxed && profile.coins >= nextCost;
+
+    const card = document.createElement('div');
+    card.className = `shop-card${isMaxed ? ' is-maxed' : ''}`;
+
+    const top = document.createElement('div');
+    top.className = 'shop-card__top';
+    const title = document.createElement('div');
+    title.className = 'shop-card__title';
+    title.innerHTML = `<span class="shop-card__icon" aria-hidden="true">${item.icon}</span><span>${item.name}</span>`;
+    const lvlBadge = document.createElement('span');
+    lvlBadge.className = 'shop-card__lvl';
+    lvlBadge.textContent = `Lv ${lvl} / ${maxLvl}`;
+    top.append(title, lvlBadge);
+
+    const desc = document.createElement('p');
+    desc.className = 'shop-card__desc';
+    desc.textContent = item.desc;
+
+    const pips = document.createElement('div');
+    pips.className = 'shop-pips';
+    for (let i = 0; i < maxLvl; i++) {
+      const pip = document.createElement('span');
+      pip.className = `shop-pip${i < lvl ? ' is-filled' : ''}`;
+      pips.appendChild(pip);
+    }
+
+    const buyBtn = document.createElement('button');
+    buyBtn.type = 'button';
+    buyBtn.className = `comic-btn ${isMaxed ? 'comic-btn--secondary' : 'comic-btn--primary'} shop-buy-btn`;
+    buyBtn.dataset.upgradeId = item.id;
+    buyBtn.textContent = isMaxed ? 'MAXED! ✓' : `Buy Upgrade • 🪙 ${nextCost}`;
+    buyBtn.disabled = isMaxed || !canAfford;
+
+    buyBtn.addEventListener('click', () => {
+      if (isMaxed || profile.coins < nextCost) return;
+      sfx.unlock();
+      sfx.powerup();
+      profile.coins -= nextCost;
+      profile.upgrades[item.id] = lvl + 1;
+      saveShop();
+      updateShopButtonBadge();
+      if (net.isGuest && shopEditingPlayer === net.mySlot) {
+        net.send({ type: 'shop', upgrades: profile.upgrades });
+      }
+      renderShop();
+    });
+
+    card.append(top, desc, pips, buyBtn);
+    shopGrid.appendChild(card);
+  }
+  updateShopButtonBadge();
+}
+
+shopPlayerTabs.forEach((tab) => {
+  tab.addEventListener('click', () => {
+    sfx.unlock();
+    sfx.click();
+    shopEditingPlayer = Number(tab.dataset.shopPlayer);
+    renderShop();
+  });
+});
+
+for (const openShopBtn of [btnHomeShop, btnEndShop]) {
+  openShopBtn.addEventListener('click', () => {
+    sfx.unlock();
+    sfx.click();
+    if (net.isGuest) shopEditingPlayer = net.mySlot;
+    renderShop();
+  });
+}
+
 // Online Multiplayer Manager (TLS WebSocket MQTT Relay)
 const guestLocalInput = makeInput();
 let netStateAccum = 0;
@@ -297,9 +458,11 @@ function updateOnlineUI(info) {
     if (info.role === 'guest') {
       const myKey = `p${info.mySlot}`;
       net.send({ type: 'closet', healthy: rosterChoices[myKey].healthy, junk: rosterChoices[myKey].junk });
+      net.send({ type: 'shop', upgrades: playerShop[myKey].upgrades });
     } else if (info.role === 'host') {
       net.send({ type: 'lobby', playerMode, difficulty, playerCount: getActivePlayerCount(), rosterChoices, vsSides });
     }
+    updateShopButtonBadge();
   } else if (info.status === 'waiting') {
     onlineBanner.hidden = false;
     onlineBanner.textContent = `Room ${info.roomCode} open (1/${info.maxPlayers}) — Share code for up to 4 players!`;
@@ -316,11 +479,14 @@ const net = new OnlineManager({
   onGuestLeave: (slot) => {
     const inp = playerInputs[slot - 1];
     if (inp) resetInput(inp);
+    delete remoteShopUpgrades[`p${slot}`];
   },
   onDisconnect: () => {
     clearInputs();
     lastAppliedPhaseSeq = 0;
     lastHostPhaseMsg = null;
+    for (const k of Object.keys(remoteShopUpgrades)) delete remoteShopUpgrades[k];
+    updateShopButtonBadge();
     if (mode !== 'title') {
       showTitle(true);
     }
@@ -335,6 +501,8 @@ const net = new OnlineManager({
         syncSelectors();
         renderCloset();
         net.send({ type: 'lobby', playerMode, difficulty, playerCount: getActivePlayerCount(), rosterChoices, vsSides });
+      } else if (msg.type === 'shop' && msg.upgrades) {
+        remoteShopUpgrades[pKey] = { ...makeEmptyUpgrades(), ...msg.upgrades };
       } else if (msg.type === 'vsSide') {
         if (msg.side === 'healthy' || msg.side === 'junk') {
           vsSides[slotIdx] = msg.side;
@@ -382,6 +550,7 @@ const net = new OnlineManager({
         syncSelectors();
       } else if (msg.type === 'startCutscene') {
         if (!shouldApplyPhase(msg)) return;
+        if (msg.chapterCoins > 0) awardCoinsToPlayer(net.mySlot, msg.chapterCoins);
         if (onlineDialog.open) onlineDialog.close();
         playerMode = msg.playerMode || 'coop';
         difficulty = msg.difficulty || difficulty;
@@ -413,13 +582,17 @@ const net = new OnlineManager({
             if (msg.rosterChoices[k]) rosterChoices[k] = { ...msg.rosterChoices[k] };
           }
         }
-        startGameplay(msg.side, true, msg.playerCount || net.playerCount, msg.storyChapter ?? null);
+        startGameplay(msg.side, true, msg.playerCount || net.playerCount, msg.storyChapter ?? null, msg.shopUpgrades || null);
       } else if (msg.type === 'state' && mode === 'playing' && game) {
         game.applyNetSnapshot(msg.s);
         updateHUD();
       } else if (msg.type === 'end') {
         if (!shouldApplyPhase(msg)) return;
-        showEndScreen(msg.result, true);
+        const res = msg.result || {};
+        if (res.coinsPerWinner > 0 && Array.isArray(res.winningPlayerIds) && res.winningPlayerIds.includes(net.mySlot)) {
+          awardCoinsToPlayer(net.mySlot, res.coinsPerWinner);
+        }
+        showEndScreen(res, true);
       } else if (msg.type === 'menu') {
         if (!shouldApplyPhase(msg)) return;
         showTitle(true);
@@ -483,12 +656,13 @@ let cutscene = null;
 let game = null;
 let bgTime = 0;
 
-// 1-Player 3-Day Story Campaign state
+// 1-Player & Co-Op 3-Day Story Campaign state
 let storyState = {
   chapter: 1,
   totalScore: 0,
   totalCrates: 0,
   totalTime: 0,
+  coinsEarned: 0,
 };
 
 function makeInput() {
@@ -719,7 +893,7 @@ function showTitle(fromNet = false) {
   syncUI();
 }
 
-function startStoryCutscene(side, deck, onDone) {
+function startStoryCutscene(side, deck, onDone, chapterCoins = 0) {
   clearInputs();
   if (document.activeElement && document.activeElement !== document.body) {
     document.activeElement.blur();
@@ -737,6 +911,7 @@ function startStoryCutscene(side, deck, onDone) {
       type: 'startCutscene',
       side,
       deck,
+      chapterCoins,
       playerMode,
       difficulty,
       playerCount: count,
@@ -768,17 +943,18 @@ function startSide(side) {
   activeSide = side;
   clearInputs();
   const count = getActivePlayerCount();
-  storyState = { chapter: 1, totalScore: 0, totalCrates: 0, totalTime: 0 };
+  storyState = { chapter: 1, totalScore: 0, totalCrates: 0, totalTime: 0, coinsEarned: 0 };
   startStoryCutscene(side, 'intro', () => startGameplay(side, false, count, 1));
 }
 
-function startGameplay(side, fromNet = false, forcedCount = null, storyChapter = null) {
+function startGameplay(side, fromNet = false, forcedCount = null, storyChapter = null, forcedShopUpgrades = null) {
   clearInputs();
   activeSide = side;
   mode = 'playing';
   cutscene = null;
   const count = forcedCount || getActivePlayerCount();
   const activeStoryChapter = playerMode !== 'vs' ? (storyChapter || storyState.chapter || 1) : null;
+  const activeShopUpgrades = forcedShopUpgrades || getActiveShopUpgrades();
   if (activeStoryChapter) {
     storyState.chapter = activeStoryChapter;
   }
@@ -792,6 +968,7 @@ function startGameplay(side, fromNet = false, forcedCount = null, storyChapter =
       storyChapter: activeStoryChapter,
       vsSides,
       rosterChoices,
+      shopUpgrades: activeShopUpgrades,
     });
   }
   game = new FoodlandGame(side, {
@@ -801,6 +978,7 @@ function startGameplay(side, fromNet = false, forcedCount = null, storyChapter =
     storyChapter: activeStoryChapter,
     vsTeams: vsSides,
     rosterChoices,
+    shopUpgrades: activeShopUpgrades,
     reducedMotion,
     onEnd: (res) => handleGameEnd(res),
   });
@@ -813,6 +991,8 @@ function startGameplay(side, fromNet = false, forcedCount = null, storyChapter =
 }
 
 function handleGameEnd(result) {
+  const rewardTable = COIN_REWARDS[result.difficultyKey || difficulty] || COIN_REWARDS.medium;
+
   // 1-Player & Co-Op (2–4P) 3-Day Story Campaign progression!
   if (result.playerMode !== 'vs' && result.storyChapter) {
     const count = getActivePlayerCount();
@@ -820,21 +1000,40 @@ function handleGameEnd(result) {
       storyState.totalScore += result.score;
       storyState.totalCrates += result.cratesDone;
       storyState.totalTime += result.timeSeconds;
+      storyState.coinsEarned += rewardTable.chapter;
       storyState.chapter = 2;
-      startStoryCutscene(result.side, 'day2', () => startGameplay(result.side, false, count, 2));
+      if (net.isHost) {
+        awardCoinsToPlayer(1, rewardTable.chapter);
+      } else {
+        for (let i = 1; i <= count; i++) awardCoinsToPlayer(i, rewardTable.chapter);
+      }
+      startStoryCutscene(result.side, 'day2', () => startGameplay(result.side, false, count, 2), rewardTable.chapter);
       return;
     }
     if (result.won && result.storyChapter === 2) {
       storyState.totalScore += result.score;
       storyState.totalCrates += result.cratesDone;
       storyState.totalTime += result.timeSeconds;
+      storyState.coinsEarned += rewardTable.chapter;
       storyState.chapter = 3;
-      startStoryCutscene(result.side, 'day3', () => startGameplay(result.side, false, count, 3));
+      if (net.isHost) {
+        awardCoinsToPlayer(1, rewardTable.chapter);
+      } else {
+        for (let i = 1; i <= count; i++) awardCoinsToPlayer(i, rewardTable.chapter);
+      }
+      startStoryCutscene(result.side, 'day3', () => startGameplay(result.side, false, count, 3), rewardTable.chapter);
       return;
     }
     if (result.won && result.storyChapter === 3) {
+      const finalWinCoins = rewardTable.chapter + rewardTable.bossBonus;
       storyState.totalScore += result.score;
       storyState.totalTime += result.timeSeconds;
+      storyState.coinsEarned += finalWinCoins;
+      if (net.isHost) {
+        awardCoinsToPlayer(1, finalWinCoins);
+      } else {
+        for (let i = 1; i <= count; i++) awardCoinsToPlayer(i, finalWinCoins);
+      }
       const fullResult = {
         ...result,
         storyComplete: true,
@@ -842,11 +1041,27 @@ function handleGameEnd(result) {
         cratesDone: storyState.totalCrates,
         cratesTotal: DIFFICULTIES[difficulty].crates,
         timeSeconds: storyState.totalTime,
+        coinsPerWinner: finalWinCoins,
+        totalCoinsEarned: storyState.coinsEarned,
       };
       startStoryCutscene(result.side, 'epilogue', () => showEndScreen(fullResult, false));
       return;
     }
   }
+
+  // VS (2–4P) win coins awarded to winning team's player slot(s)!
+  if (result.playerMode === 'vs' && result.won) {
+    const vsCoins = rewardTable.vsWin;
+    const winners = Array.isArray(result.winningPlayerIds) ? result.winningPlayerIds : [];
+    if (net.isHost) {
+      if (winners.includes(1)) awardCoinsToPlayer(1, vsCoins);
+    } else {
+      for (const pid of winners) awardCoinsToPlayer(pid, vsCoins);
+    }
+    showEndScreen({ ...result, coinsPerWinner: vsCoins, totalCoinsEarned: vsCoins }, false);
+    return;
+  }
+
   showEndScreen(result, false);
 }
 
@@ -877,6 +1092,12 @@ function showEndScreen(result, fromNet = false) {
 
   if (result.playerMode === 'vs') {
     const p1Won = result.vsWinner === 1;
+    const winnersLabel = Array.isArray(result.winningPlayerIds) && result.winningPlayerIds.length
+      ? result.winningPlayerIds.map((id) => `P${id}`).join(' & ')
+      : '';
+    const coinChip = result.totalCoinsEarned > 0
+      ? `<span class="stat-chip stat-chip--coins">🪙 +${result.totalCoinsEarned} Coins (${winnersLabel})</span>`
+      : '';
     endBadge.textContent = `TEAM SHOWDOWN (${result.difficultyLabel.toUpperCase()})`;
     endTitle.textContent = p1Won
       ? 'Team Healthy Wins!'
@@ -888,6 +1109,7 @@ function showEndScreen(result, fromNet = false) {
       <span class="stat-chip">Healthy KOs: ${result.vsScores.p1}</span>
       <span class="stat-chip">Junk KOs: ${result.vsScores.p2}</span>
       <span class="stat-chip">Time: ${result.timeSeconds}s</span>
+      ${coinChip}
     `;
     switchBtn.hidden = true;
   } else {
@@ -916,11 +1138,15 @@ function showEndScreen(result, fromNet = false) {
         : `${heroNames} fell on Day ${result.storyChapter || 1}! Block with your Chicken Nugget Shield and raid again!`;
       playAgainBtn.textContent = result.storyChapter ? `Retry Day ${result.storyChapter}` : 'Play Again';
     }
+    const coinChip = result.totalCoinsEarned > 0
+      ? `<span class="stat-chip stat-chip--coins">🪙 +${result.totalCoinsEarned} Coins Earned!</span>`
+      : '';
     endStats.innerHTML = `
       <span class="stat-chip">Difficulty: ${result.difficultyLabel}</span>
       <span class="stat-chip">Score: ${result.score}</span>
       <span class="stat-chip">${isHealthy ? 'Weapons Smashed' : 'Supplies Taken'}: ${result.cratesDone} / ${result.cratesTotal}</span>
       <span class="stat-chip">Time: ${result.timeSeconds}s</span>
+      ${coinChip}
     `;
     switchBtn.textContent = isHealthy ? 'Play Junk Food Story' : 'Play Healthy Story';
   }
@@ -1109,7 +1335,7 @@ function handleKey(e, isDown) {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (helpDialog.open || closetDialog.open || onlineDialog.open) return;
+  if (helpDialog.open || closetDialog.open || shopDialog.open || onlineDialog.open) return;
 
   if (mode === 'cutscene') {
     if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowRight') {
@@ -1259,7 +1485,7 @@ function loop(ts) {
   }
 
   if (mode === 'cutscene' && cutscene) {
-    if (!helpDialog.open && !closetDialog.open && !onlineDialog.open && !net.isGuest) {
+    if (!helpDialog.open && !closetDialog.open && !shopDialog.open && !onlineDialog.open && !net.isGuest) {
       cutscene.update(dt);
     } else if (net.isGuest) {
       cutscene.panelTime += dt;
@@ -1273,7 +1499,7 @@ function loop(ts) {
         sendGuestInputNow();
       }
     } else {
-      if (!helpDialog.open && !closetDialog.open && !onlineDialog.open) {
+      if (!helpDialog.open && !closetDialog.open && !shopDialog.open && !onlineDialog.open) {
         game.update(dt, playerInputs, viewW, viewH);
       }
       if (mode === 'playing' && game && net.isHost) {
@@ -1299,6 +1525,7 @@ function loop(ts) {
 }
 
 renderCloset();
+renderShop();
 syncSelectors();
 syncUI();
 
