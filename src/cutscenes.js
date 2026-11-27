@@ -786,7 +786,9 @@ const STORY_DAY3_PANELS = {
           78,
           w * 0.28,
           h * 0.58,
-          'My French Fry Sword & Hot Dog Gun are ready!',
+          heroes.length > 1
+            ? 'Our French Fry Swords & Hot Dog Guns are ready!'
+            : 'My French Fry Sword & Hot Dog Gun are ready!',
           { bg: '#fed7aa', bold: true }
         );
       },

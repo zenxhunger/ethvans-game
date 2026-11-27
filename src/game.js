@@ -186,7 +186,7 @@ export class FoodlandGame {
   // playerMode: '1p' | 'coop' | 'vs'
   // difficulty: 'easy' | 'medium' | 'hard'
   // playerCount: 1..4
-  // storyChapter: null (standard Co-Op/VS) | 1 | 2 | 3 (1-Player 3-Chapter Story Mode!)
+  // storyChapter: null (VS) | 1 | 2 | 3 (1P & Co-Op 3-Chapter Story Mode!)
   // vsTeams: array of 'healthy' | 'junk' per player slot (optional)
   constructor(side, {
     playerMode = '1p',
@@ -200,7 +200,7 @@ export class FoodlandGame {
   }) {
     this.side = side;
     this.playerMode = playerMode;
-    this.storyChapter = playerMode === '1p' ? storyChapter : null;
+    this.storyChapter = playerMode !== 'vs' ? storyChapter : null;
     this.diff = DIFFICULTIES[difficulty] || DIFFICULTIES.medium;
     this.onEnd = onEnd;
     this.reducedMotion = reducedMotion;
@@ -325,7 +325,7 @@ export class FoodlandGame {
         this._buildCampaignLevel();
       }
 
-      const heroName = this.players[0].charName;
+      const heroName = this._heroCallout();
       if (this.storyChapter === 1) {
         this.bannerText = isHealthy
           ? `DAY 1 — THE FRY BORDER (${this.crates.length} Weapon Crates)`
@@ -372,6 +372,12 @@ export class FoodlandGame {
         this.bannerTimer = 4.0;
       }
     }
+  }
+
+  _heroCallout() {
+    if (this.players.length <= 1) return this.players[0]?.charName || 'Hero';
+    if (this.players.length === 2) return `${this.players[0].charName} & ${this.players[1].charName}`;
+    return `${this.players[0].charName} & squad`;
   }
 
   showStoryLine(speaker, title, text, duration = 4.6) {
@@ -426,7 +432,10 @@ export class FoodlandGame {
     this._spawnEnemy(740, 260, kinds[0], 'enemies', true);
     this._spawnEnemy(740, 520, kinds[1], 'enemies', true);
 
-    const bossHp = this.diff.bossHpSolo;
+    const extraPlayers = Math.max(0, this.playerCount - 2);
+    const bossHp = this.playerMode === 'coop'
+      ? this.diff.bossHpCoop + extraPlayers * 6
+      : this.diff.bossHpSolo;
     this.boss = {
       x: 980,
       y: this.worldH / 2,
@@ -802,23 +811,25 @@ export class FoodlandGame {
         if (this.storyChapter && !this._storyMilestones.firstCrate) {
           this._storyMilestones.firstCrate = true;
           const isHealthy = this.side === 'healthy';
+          const callout = this._heroCallout();
           this.showStoryLine(
             isHealthy ? 'sodaKing' : 'apple',
             isHealthy ? 'Soda Can King' : 'Apple Guard',
             isHealthy
-              ? `Hey! Who's smashing my weapons?! Guards — stop ${this.players[0].charName}!`
-              : `Alert! ${this.players[0].charName} is taking our supplies! Stop them!`,
+              ? `Hey! Who's smashing my weapons?! Guards — stop ${callout}!`
+              : `Alert! ${callout} is taking our supplies! Stop them!`,
             4.2
           );
         } else if (this.storyChapter && !this._storyMilestones.halfCrates && this.destroyedCrates >= Math.ceil(this.crates.length / 2)) {
           this._storyMilestones.halfCrates = true;
           const isHealthy = this.side === 'healthy';
+          const callout = this._heroCallout();
           this.showStoryLine(
             isHealthy ? 'carrotKing' : 'sodaKing',
             isHealthy ? 'Carrot King' : 'Soda Can King',
             isHealthy
-              ? `Halfway there, ${this.players[0].charName}! Only ${this.remainingCrates} crates left!`
-              : `Yes! Keep pushing, ${this.players[0].charName} — only ${this.remainingCrates} crates left!`,
+              ? `Halfway there, ${callout}! Only ${this.remainingCrates} crates left!`
+              : `Yes! Keep pushing, ${callout} — only ${this.remainingCrates} crates left!`,
             4.2
           );
         }
@@ -1607,6 +1618,9 @@ export class FoodlandGame {
       pk: this.pickups.map((pk) => [Math.round(pk.x), Math.round(pk.y), pk.kind]),
       pop: pops,
       br: bursts,
+      sd: this.storyDialogue
+        ? [this.storyDialogue.speaker, this.storyDialogue.title, this.storyDialogue.text, Math.round(this.storyDialogue.timer * 10) / 10]
+        : null,
     };
   }
 
@@ -1619,6 +1633,12 @@ export class FoodlandGame {
     this.bannerTimer = s.btm ?? 0;
     this.bossUnlocked = Boolean(s.bu);
     if (s.vs) this.vsScores = { ...s.vs };
+    if (Array.isArray(s.sd)) {
+      const [speaker, title, text, timer] = s.sd;
+      this.storyDialogue = { speaker, title, text, timer, maxTimer: Math.max(timer, 4.5) };
+    } else if ('sd' in s) {
+      this.storyDialogue = null;
+    }
 
     if (Array.isArray(s.pl)) {
       s.pl.forEach((sp, i) => {
@@ -1710,6 +1730,10 @@ export class FoodlandGame {
   updateRemoteVisuals(dt, viewW, viewH) {
     this.time += dt;
     if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - dt);
+    if (this.storyDialogue) {
+      this.storyDialogue.timer -= dt;
+      if (this.storyDialogue.timer <= 0) this.storyDialogue = null;
+    }
     for (const pt of this.particles) {
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
