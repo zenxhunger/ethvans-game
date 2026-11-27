@@ -1,54 +1,230 @@
-// Peer-to-peer WebRTC Online Multiplayer via PeerJS (lazy-loaded only when Online Room is used)
+// Zero-dependency Online Multiplayer over standard TLS WebSockets (MQTT 3.1.1)
+// Works reliably across Mac Wi-Fi, iPhone 5G/cellular, iPad, Safari, Chrome, and strict NAT/firewalls
+// without needing WebRTC STUN/TURN or external CDN scripts!
 // Star topology: 1 Host (P1) + up to 3 Guests (P2, P3, P4) = up to 4 players!
 
-const PEER_PREFIX = 'foodland-jfhs-';
 export const MAX_ONLINE_PLAYERS = 4;
 export const PUBLIC_GAME_URL = 'https://zenxhunger.github.io/junk-food-vs-healthy-stuff/';
 
-const PEERJS_URLS = [
-  'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js',
-  'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js',
+const TOPIC_PREFIX = 'foodland/jfhs/v1/';
+const BROKER_URLS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
 ];
 
-const ICE_CONFIG = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-    { urls: 'stun:stun.cloudflare.com:3478' },
-  ],
-};
+const enc = new TextEncoder();
+const dec = new TextDecoder();
 
-let peerJsPromise = null;
+function encodeVarLen(n) {
+  const out = [];
+  let x = n;
+  do {
+    let byte = x % 128;
+    x = Math.floor(x / 128);
+    if (x > 0) byte |= 128;
+    out.push(byte);
+  } while (x > 0);
+  return out;
+}
 
-function loadPeerJS() {
-  if (window.Peer) return Promise.resolve(window.Peer);
-  if (peerJsPromise) return peerJsPromise;
+function encodeUtf8Field(str) {
+  const bytes = enc.encode(str);
+  return [(bytes.length >> 8) & 0xff, bytes.length & 0xff, ...bytes];
+}
 
-  peerJsPromise = new Promise((resolve, reject) => {
-    const tryUrl = (idx) => {
-      if (idx >= PEERJS_URLS.length) {
-        peerJsPromise = null;
-        reject(new Error('Could not load online networking library (PeerJS). Check internet connection.'));
-        return;
-      }
-      const script = document.createElement('script');
-      script.src = PEERJS_URLS[idx];
-      script.async = true;
-      script.onload = () => {
-        if (window.Peer) resolve(window.Peer);
-        else tryUrl(idx + 1);
-      };
-      script.onerror = () => {
-        script.remove();
-        tryUrl(idx + 1);
-      };
-      document.head.appendChild(script);
+function buildConnectPacket(clientId) {
+  const varHeader = [0, 4, 77, 81, 84, 84, 4, 2, 0, 45]; // MQTT 3.1.1, CleanSession, KeepAlive 45s
+  const payload = encodeUtf8Field(clientId);
+  const rem = varHeader.length + payload.length;
+  return new Uint8Array([0x10, ...encodeVarLen(rem), ...varHeader, ...payload]);
+}
+
+function buildSubscribePacket(packetId, topic) {
+  const varHeader = [(packetId >> 8) & 0xff, packetId & 0xff];
+  const payload = [...encodeUtf8Field(topic), 0x00]; // QoS 0
+  const rem = varHeader.length + payload.length;
+  return new Uint8Array([0x82, ...encodeVarLen(rem), ...varHeader, ...payload]);
+}
+
+function buildPublishPacket(topic, jsonObj) {
+  const topicField = encodeUtf8Field(topic);
+  const payload = enc.encode(JSON.stringify(jsonObj));
+  const rem = topicField.length + payload.length;
+  const header = [0x30, ...encodeVarLen(rem), ...topicField];
+  const out = new Uint8Array(header.length + payload.length);
+  out.set(header, 0);
+  out.set(payload, header.length);
+  return out;
+}
+
+// Minimal pure-JS MQTT 3.1.1 over native browser WebSocket (with multi-broker failover!)
+class MiniMqttClient {
+  constructor({ onConnect, onMessage, onClose, onError }) {
+    this.onConnect = onConnect || (() => {});
+    this.onMessage = onMessage || (() => {});
+    this.onClose = onClose || (() => {});
+    this.onError = onError || (() => {});
+    this.ws = null;
+    this.connected = false;
+    this.closed = false;
+    this.buf = new Uint8Array(0);
+    this.nextPacketId = 1;
+    this.pingTimer = null;
+    this.connectTimer = null;
+  }
+
+  connect(brokerIndex = 0) {
+    if (this.closed) return;
+    if (brokerIndex >= BROKER_URLS.length) {
+      this.onError(new Error('Could not reach online relay servers. Check your internet connection.'));
+      return;
+    }
+
+    const url = BROKER_URLS[brokerIndex];
+    const clientId = `fl_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+    let settled = false;
+
+    const failAndTryNext = () => {
+      if (settled || this.closed) return;
+      settled = true;
+      this._clearTimers();
+      try { this.ws?.close(); } catch {}
+      this.ws = null;
+      this.connect(brokerIndex + 1);
     };
-    tryUrl(0);
-  });
 
-  return peerJsPromise;
+    try {
+      this.ws = new WebSocket(url, 'mqtt');
+      this.ws.binaryType = 'arraybuffer';
+    } catch {
+      failAndTryNext();
+      return;
+    }
+
+    this.connectTimer = setTimeout(failAndTryNext, 5500);
+
+    this.ws.onopen = () => {
+      if (this.closed) return;
+      try {
+        this.ws.send(buildConnectPacket(clientId));
+      } catch {
+        failAndTryNext();
+      }
+    };
+
+    this.ws.onmessage = (ev) => {
+      if (this.closed) return;
+      const chunk = new Uint8Array(ev.data);
+      const merged = new Uint8Array(this.buf.length + chunk.length);
+      merged.set(this.buf, 0);
+      merged.set(chunk, this.buf.length);
+      this.buf = merged;
+      this._parseBuffer(() => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(this.connectTimer);
+          this.connectTimer = null;
+          this.connected = true;
+          this.pingTimer = setInterval(() => {
+            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+              try { this.ws.send(new Uint8Array([0xc0, 0x00])); } catch {}
+            }
+          }, 20000);
+          this.onConnect(url);
+        }
+      });
+    };
+
+    this.ws.onerror = () => {
+      if (!settled) failAndTryNext();
+    };
+
+    this.ws.onclose = () => {
+      this._clearTimers();
+      if (!settled) {
+        failAndTryNext();
+      } else if (!this.closed) {
+        this.connected = false;
+        this.onClose();
+      }
+    };
+  }
+
+  _clearTimers() {
+    if (this.connectTimer) { clearTimeout(this.connectTimer); this.connectTimer = null; }
+    if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
+  }
+
+  _parseBuffer(onConnack) {
+    while (this.buf.length >= 2) {
+      const header = this.buf[0];
+      const pktType = header >> 4;
+      let mult = 1;
+      let remLen = 0;
+      let idx = 1;
+      let completeVarLen = false;
+
+      while (idx < this.buf.length && idx <= 4) {
+        const b = this.buf[idx++];
+        remLen += (b & 127) * mult;
+        if ((b & 128) === 0) {
+          completeVarLen = true;
+          break;
+        }
+        mult *= 128;
+      }
+
+      if (!completeVarLen || this.buf.length < idx + remLen) break;
+
+      const body = this.buf.subarray(idx, idx + remLen);
+      this.buf = this.buf.subarray(idx + remLen);
+
+      if (pktType === 2) {
+        // CONNACK (return code 0 = accepted)
+        if (body[1] === 0) onConnack();
+      } else if (pktType === 3) {
+        // PUBLISH
+        const qos = (header >> 1) & 0x03;
+        const topicLen = (body[0] << 8) | body[1];
+        const topic = dec.decode(body.subarray(2, 2 + topicLen));
+        let payloadStart = 2 + topicLen;
+        if (qos > 0) payloadStart += 2; // Skip packet ID if broker echoed QoS > 0
+        const text = dec.decode(body.subarray(payloadStart));
+        try {
+          const msg = JSON.parse(text);
+          this.onMessage(topic, msg);
+        } catch {
+          // Ignore malformed JSON
+        }
+      }
+    }
+  }
+
+  subscribe(topic) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const pid = this.nextPacketId++;
+    if (this.nextPacketId > 65000) this.nextPacketId = 1;
+    try {
+      this.ws.send(buildSubscribePacket(pid, topic));
+    } catch {}
+  }
+
+  publish(topic, obj) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    try {
+      this.ws.send(buildPublishPacket(topic, obj));
+    } catch {}
+  }
+
+  close() {
+    this.closed = true;
+    this.connected = false;
+    this._clearTimers();
+    if (this.ws) {
+      try { this.ws.close(); } catch {}
+      this.ws = null;
+    }
+  }
 }
 
 export function generateRoomCode() {
@@ -89,37 +265,49 @@ export class OnlineManager {
     this.onGuestLeave = onGuestLeave || (() => {});
     this.onDisconnect = onDisconnect || (() => {});
 
-    this.peer = null;
-    this.guests = new Map(); // Host only: slot (2|3|4) -> DataConnection
-    this.hostConn = null;    // Guest only: DataConnection to Host
+    this.client = null;
+    this.myId = `p_${Math.random().toString(36).slice(2, 10)}`;
+    this.guests = new Map(); // Host only: slot (2|3|4) -> { id, lastSeen }
     this.role = null;        // 'host' | 'guest' | null
-    this.mySlot = 1;         // 1 for host, 2..4 for guest
+    this.mySlot = 1;
     this.roomCode = '';
     this.knownPlayerCount = 1;
     this.status = 'offline'; // 'offline' | 'connecting' | 'waiting' | 'connected' | 'error'
     this.statusText = 'Not connected to an online room.';
-    this._connectTimer = null;
-    this._helloTimer = null;
+
+    this._timers = [];
+    this._lastHostSeen = 0;
+
+    window.addEventListener('beforeunload', () => {
+      if (this.client && this.client.connected && this.roomCode) {
+        if (this.role === 'host') {
+          this.client.publish(this._fromHostTopic, { type: 'hostLeft' });
+        } else if (this.role === 'guest') {
+          this.client.publish(this._toHostTopic, { type: 'leave', from: this.myId });
+        }
+      }
+    });
+  }
+
+  get _toHostTopic() {
+    return `${TOPIC_PREFIX}${this.roomCode.toLowerCase()}/to-host`;
+  }
+
+  get _fromHostTopic() {
+    return `${TOPIC_PREFIX}${this.roomCode.toLowerCase()}/from-host`;
   }
 
   _clearTimers() {
-    if (this._connectTimer) {
-      clearTimeout(this._connectTimer);
-      this._connectTimer = null;
+    for (const id of this._timers) {
+      clearInterval(id);
+      clearTimeout(id);
     }
-    if (this._helloTimer) {
-      clearInterval(this._helloTimer);
-      this._helloTimer = null;
-    }
+    this._timers = [];
   }
 
   get activeSlots() {
     if (this.role === 'host') {
-      const slots = [1];
-      for (const [slot, conn] of this.guests.entries()) {
-        if (conn && conn.open) slots.push(slot);
-      }
-      return slots.sort((a, b) => a - b);
+      return [1, ...Array.from(this.guests.keys()).sort((a, b) => a - b)];
     }
     if (this.role === 'guest' && this.isOnline) {
       return Array.from({ length: this.knownPlayerCount }, (_, i) => i + 1);
@@ -134,8 +322,9 @@ export class OnlineManager {
   }
 
   get isOnline() {
-    if (this.role === 'host') return this.activeSlots.length > 1;
-    if (this.role === 'guest') return this.status === 'connected' && Boolean(this.hostConn && this.hostConn.open);
+    if (!this.client || !this.client.connected) return false;
+    if (this.role === 'host') return this.guests.size > 0;
+    if (this.role === 'guest') return this.status === 'connected';
     return false;
   }
 
@@ -173,18 +362,14 @@ export class OnlineManager {
     }
   }
 
-  _sendWelcome(slot, conn) {
-    try {
-      conn.send({
-        type: 'welcome',
-        slot,
-        playerCount: this.playerCount,
-        activeSlots: this.activeSlots,
-      });
-    } catch {}
+  _findSlotByGuestId(guestId) {
+    for (const [slot, info] of this.guests.entries()) {
+      if (info.id === guestId) return slot;
+    }
+    return null;
   }
 
-  async hostRoom(customCode = '') {
+  hostRoom(customCode = '') {
     this.disconnect(true);
     const code = normalizeRoomCode(customCode) || generateRoomCode();
     this.role = 'host';
@@ -192,110 +377,100 @@ export class OnlineManager {
     this.roomCode = code;
     this._emitStatus('connecting', `Creating room ${code}...`);
 
-    this._connectTimer = setTimeout(() => {
-      if (this.status === 'connecting') {
-        this.disconnect(true);
-        this._emitStatus('error', 'Timed out reaching PeerJS server. Check internet connection and try again.');
-      }
-    }, 12000);
-
-    try {
-      const PeerCtor = await loadPeerJS();
-      const peerId = `${PEER_PREFIX}${code.toLowerCase()}`;
-      this.peer = new PeerCtor(peerId, { config: ICE_CONFIG });
-
-      this.peer.on('open', () => {
-        this._clearTimers();
+    this.client = new MiniMqttClient({
+      onConnect: () => {
+        this.client.subscribe(this._toHostTopic);
         this._refreshHostStatus();
-      });
 
-      this.peer.on('connection', (conn) => {
-        let assignedSlot = null;
-        for (let s = 2; s <= MAX_ONLINE_PLAYERS; s++) {
-          const existing = this.guests.get(s);
-          if (!existing || !existing.open) {
-            assignedSlot = s;
-            break;
+        // Host heartbeat + stale-guest cleanup (12s timeout)
+        this._timers.push(setInterval(() => {
+          if (!this.client?.connected) return;
+          this.client.publish(this._fromHostTopic, {
+            type: 'hostHeartbeat',
+            playerCount: this.playerCount,
+            activeSlots: this.activeSlots,
+          });
+          const now = Date.now();
+          let removedAny = false;
+          for (const [slot, info] of this.guests.entries()) {
+            if (now - info.lastSeen > 12000) {
+              this.guests.delete(slot);
+              this.onGuestLeave(slot);
+              removedAny = true;
+            }
           }
-        }
-        if (!assignedSlot) {
-          const rejectFull = () => {
-            try { conn.send({ type: 'full', maxPlayers: MAX_ONLINE_PLAYERS }); } catch {}
-            setTimeout(() => { try { conn.close(); } catch {} }, 150);
-          };
-          if (conn.open) rejectFull();
-          else conn.on('open', rejectFull);
+          if (removedAny) {
+            this._refreshHostStatus();
+            this.broadcast({ type: 'roomRoster', playerCount: this.playerCount, activeSlots: this.activeSlots });
+            if (this.guests.size === 0) this.onDisconnect();
+          }
+        }, 2500));
+      },
+      onMessage: (_topic, msg) => {
+        if (!msg || typeof msg !== 'object' || !msg.from) return;
+        const guestId = msg.from;
+        let slot = this._findSlotByGuestId(guestId);
+
+        if (msg.type === 'join') {
+          if (!slot) {
+            for (let s = 2; s <= MAX_ONLINE_PLAYERS; s++) {
+              if (!this.guests.has(s)) {
+                slot = s;
+                break;
+              }
+            }
+            if (!slot) {
+              this.broadcast({ type: 'full', to: guestId, maxPlayers: MAX_ONLINE_PLAYERS });
+              return;
+            }
+            this.guests.set(slot, { id: guestId, lastSeen: Date.now() });
+          } else {
+            this.guests.get(slot).lastSeen = Date.now();
+          }
+          this.broadcast({
+            type: 'welcome',
+            to: guestId,
+            slot,
+            playerCount: this.playerCount,
+            activeSlots: this.activeSlots,
+          });
+          this._refreshHostStatus();
+          this.broadcast({
+            type: 'roomRoster',
+            playerCount: this.playerCount,
+            activeSlots: this.activeSlots,
+          });
           return;
         }
-        this.guests.set(assignedSlot, conn);
-        this._wireHostGuest(assignedSlot, conn);
-      });
 
-      this.peer.on('error', (err) => {
-        this._clearTimers();
-        if (err.type === 'unavailable-id') {
-          this.hostRoom(generateRoomCode());
+        if (!slot) return;
+        this.guests.get(slot).lastSeen = Date.now();
+
+        if (msg.type === 'leave') {
+          this.guests.delete(slot);
+          this.onGuestLeave(slot);
+          this._refreshHostStatus();
+          this.broadcast({ type: 'roomRoster', playerCount: this.playerCount, activeSlots: this.activeSlots });
+          if (this.guests.size === 0) this.onDisconnect();
           return;
         }
-        this._emitStatus('error', `Online error: ${err.message || err.type || 'connection failed'}`);
-      });
+        if (msg.type === 'ping') return;
 
-      this.peer.on('disconnected', () => {
-        if (this.status === 'waiting') {
-          this._emitStatus('error', 'Lost signaling server connection. Click Create Online Room to reopen.');
+        this.onMessage(msg, slot);
+      },
+      onClose: () => {
+        if (this.role === 'host') {
+          this._emitStatus('error', 'Online relay disconnected. Click Create Online Room to reopen.');
         }
-      });
-    } catch (err) {
-      this._clearTimers();
-      this._emitStatus('error', err.message || 'Failed to start online room.');
-    }
-  }
-
-  _wireHostGuest(slot, conn) {
-    const onOpen = () => {
-      this._sendWelcome(slot, conn);
-      this._refreshHostStatus();
-      this.broadcast({
-        type: 'roomRoster',
-        playerCount: this.playerCount,
-        activeSlots: this.activeSlots,
-      });
-    };
-
-    if (conn.open) onOpen();
-    else conn.on('open', onOpen);
-
-    conn.on('data', (msg) => {
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.type === 'hello') {
-        this._sendWelcome(slot, conn);
-        this._refreshHostStatus();
-        return;
-      }
-      this.onMessage(msg, slot);
+      },
+      onError: (err) => {
+        this._emitStatus('error', err.message || 'Could not start online room.');
+      },
     });
-
-    const handleLeave = () => {
-      if (this.guests.get(slot) === conn) {
-        this.guests.delete(slot);
-        this.onGuestLeave(slot);
-        this._refreshHostStatus();
-        this.broadcast({
-          type: 'roomRoster',
-          playerCount: this.playerCount,
-          activeSlots: this.activeSlots,
-        });
-        if (this.activeSlots.length <= 1) {
-          this.onDisconnect();
-        }
-      }
-    };
-
-    conn.on('close', handleLeave);
-    conn.on('error', handleLeave);
+    this.client.connect(0);
   }
 
-  async joinRoom(rawCode) {
+  joinRoom(rawCode) {
     const code = normalizeRoomCode(rawCode);
     if (!code || code.length < 4) {
       this._emitStatus('error', 'Please enter a valid room code (like FOOD-4821).');
@@ -307,153 +482,131 @@ export class OnlineManager {
     this.mySlot = 2;
     this.roomCode = code;
     this.knownPlayerCount = 2;
+    this._lastHostSeen = Date.now();
     this._emitStatus('connecting', `Joining room ${code}...`);
 
-    this._connectTimer = setTimeout(() => {
-      if (this.status === 'connecting') {
-        this.disconnect(true);
-        this._emitStatus(
-          'error',
-          `Could not connect to ${code}. Make sure the Host's room is open (and if using a phone, try Wi-Fi instead of cellular).`
-        );
-      }
-    }, 12000);
+    this.client = new MiniMqttClient({
+      onConnect: () => {
+        this.client.subscribe(this._fromHostTopic);
+        const sendJoin = () => {
+          if (this.client?.connected) {
+            this.client.publish(this._toHostTopic, { type: 'join', from: this.myId });
+          }
+        };
+        // Send join right away and retry every 1s until Host replies
+        setTimeout(sendJoin, 120);
+        const retryId = setInterval(() => {
+          if (this.status === 'connected') {
+            clearInterval(retryId);
+            return;
+          }
+          sendJoin();
+        }, 1000);
+        this._timers.push(retryId);
 
-    try {
-      const PeerCtor = await loadPeerJS();
-      this.peer = new PeerCtor(undefined, { config: ICE_CONFIG });
+        // Timeout if no Host responds within 10s
+        this._timers.push(setTimeout(() => {
+          if (this.status === 'connecting') {
+            this.disconnect(true);
+            this._emitStatus('error', `Room ${code} was not found. Make sure the Host clicked "Create Online Room" first!`);
+          }
+        }, 10000));
 
-      this.peer.on('open', () => {
-        const targetId = `${PEER_PREFIX}${code.toLowerCase()}`;
-        // Use JSON serialization (avoids PeerJS binarypack stalls on Safari / iOS!)
-        const conn = this.peer.connect(targetId, { reliable: true, serialization: 'json' });
-        this.hostConn = conn;
-        this._wireGuestHost(conn);
-      });
+        // Guest keepalive ping + host-dropout check
+        this._timers.push(setInterval(() => {
+          if (this.status !== 'connected' || !this.client?.connected) return;
+          this.client.publish(this._toHostTopic, { type: 'ping', from: this.myId });
+          if (Date.now() - this._lastHostSeen > 12000) {
+            this.disconnect(true);
+            this._emitStatus('offline', 'Host disconnected from the room.');
+            this.onDisconnect();
+          }
+        }, 3000));
+      },
+      onMessage: (_topic, msg) => {
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.to && msg.to !== this.myId) return;
+        this._lastHostSeen = Date.now();
 
-      this.peer.on('error', (err) => {
-        this._clearTimers();
-        const msg = err.type === 'peer-unavailable'
-          ? `Room ${code} was not found. Double-check the code with the Host!`
-          : `Could not connect: ${err.message || err.type}`;
-        this._emitStatus('error', msg);
-      });
-    } catch (err) {
-      this._clearTimers();
-      this._emitStatus('error', err.message || 'Failed to join online room.');
-    }
-  }
-
-  _wireGuestHost(conn) {
-    const sendHello = () => {
-      try { conn.send({ type: 'hello' }); } catch {}
-    };
-
-    const onOpen = () => {
-      this._emitStatus('connecting', `Connected to ${this.roomCode} — joining squad...`);
-      sendHello();
-      // Retry hello every 1.2s until Host's welcome arrives (eliminates handshake races!)
-      if (this._helloTimer) clearInterval(this._helloTimer);
-      this._helloTimer = setInterval(() => {
-        if (this.status === 'connected' || !conn.open) {
-          clearInterval(this._helloTimer);
-          this._helloTimer = null;
+        if (msg.type === 'full') {
+          this.disconnect(true);
+          this._emitStatus('error', `Room is full (${msg.maxPlayers || MAX_ONLINE_PLAYERS} / ${MAX_ONLINE_PLAYERS} players)!`);
           return;
         }
-        sendHello();
-      }, 1200);
-    };
-
-    if (conn.open) onOpen();
-    else conn.on('open', onOpen);
-
-    // Watch ICE failure on WebRTC PeerConnection directly
-    if (conn.peerConnection) {
-      conn.peerConnection.addEventListener('iceconnectionstatechange', () => {
-        const st = conn.peerConnection?.iceConnectionState;
-        if (st === 'failed') {
-          this._clearTimers();
-          this._emitStatus('error', 'Direct connection blocked by network firewall/NAT. Try putting both devices on the same Wi-Fi!');
+        if (msg.type === 'hostLeft') {
+          const wasConnected = this.status === 'connected';
+          this.disconnect(true);
+          this._emitStatus('offline', 'Host closed the online room.');
+          if (wasConnected) this.onDisconnect();
+          return;
         }
-      });
-    }
-
-    conn.on('data', (msg) => {
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.type === 'full') {
-        this._clearTimers();
+        if (msg.type === 'welcome') {
+          this.mySlot = msg.slot || 2;
+          this.knownPlayerCount = msg.playerCount || 2;
+          this._emitStatus(
+            'connected',
+            `Connected to ${this.roomCode} as Player ${this.mySlot} (${this.knownPlayerCount} / ${MAX_ONLINE_PLAYERS} players)! Waiting for Host.`
+          );
+          this.onMessage(msg, 1);
+          return;
+        }
+        if (msg.type === 'roomRoster' || msg.type === 'hostHeartbeat') {
+          if (this.status === 'connected' && msg.playerCount && msg.playerCount !== this.knownPlayerCount) {
+            this.knownPlayerCount = msg.playerCount;
+            this._emitStatus(
+              'connected',
+              `Connected to ${this.roomCode} as Player ${this.mySlot} (${this.knownPlayerCount} / ${MAX_ONLINE_PLAYERS} players)!`
+            );
+          }
+          return;
+        }
+        if (this.status === 'connected') {
+          this.onMessage(msg, 1);
+        }
+      },
+      onClose: () => {
+        const wasConnected = this.status === 'connected';
         this.disconnect(true);
-        this._emitStatus('error', `Room is full (${msg.maxPlayers || MAX_ONLINE_PLAYERS} / ${MAX_ONLINE_PLAYERS} players)!`);
-        return;
-      }
-      if (msg.type === 'welcome') {
-        this._clearTimers();
-        this.mySlot = msg.slot || 2;
-        this.knownPlayerCount = msg.playerCount || 2;
-        this._emitStatus(
-          'connected',
-          `Connected to ${this.roomCode} as Player ${this.mySlot} (${this.knownPlayerCount} / ${MAX_ONLINE_PLAYERS} players)! Waiting for Host to start.`
-        );
-        this.onMessage(msg, 1);
-        return;
-      }
-      if (msg.type === 'roomRoster') {
-        this.knownPlayerCount = msg.playerCount || this.knownPlayerCount;
-        this._emitStatus(
-          'connected',
-          `Connected to ${this.roomCode} as Player ${this.mySlot} (${this.knownPlayerCount} / ${MAX_ONLINE_PLAYERS} players)!`
-        );
-        return;
-      }
-      this.onMessage(msg, 1);
+        this._emitStatus('offline', 'Disconnected from online room.');
+        if (wasConnected) this.onDisconnect();
+      },
+      onError: (err) => {
+        this._emitStatus('error', err.message || 'Could not join online room.');
+      },
     });
-
-    conn.on('close', () => {
-      this._clearTimers();
-      const wasConnected = this.status === 'connected';
-      this.hostConn = null;
-      this.disconnect(true);
-      this._emitStatus('offline', 'Disconnected from online room.');
-      if (wasConnected) this.onDisconnect();
-    });
-
-    conn.on('error', (err) => {
-      this._clearTimers();
-      this._emitStatus('error', `Connection issue: ${err.message || 'dropped'}`);
-    });
+    this.client.connect(0);
   }
 
   broadcast(msg) {
-    for (const conn of this.guests.values()) {
-      if (conn && conn.open) {
-        try { conn.send(msg); } catch {}
-      }
+    if (this.client && this.client.connected && this.roomCode) {
+      this.client.publish(this._fromHostTopic, msg);
     }
   }
 
   send(msg) {
+    if (!this.client || !this.client.connected || !this.roomCode) return;
     if (this.role === 'host') {
-      this.broadcast(msg);
-    } else if (this.hostConn && this.hostConn.open) {
-      try { this.hostConn.send(msg); } catch {}
+      this.client.publish(this._fromHostTopic, msg);
+    } else if (this.role === 'guest') {
+      this.client.publish(this._toHostTopic, { ...msg, from: this.myId });
     }
   }
 
   disconnect(silent = false) {
-    this._clearTimers();
     const wasOnline = this.isOnline;
-    for (const conn of this.guests.values()) {
-      try { conn.close(); } catch {}
+    if (this.client && this.client.connected && this.roomCode) {
+      if (this.role === 'host') {
+        this.client.publish(this._fromHostTopic, { type: 'hostLeft' });
+      } else if (this.role === 'guest') {
+        this.client.publish(this._toHostTopic, { type: 'leave', from: this.myId });
+      }
+    }
+    this._clearTimers();
+    if (this.client) {
+      this.client.close();
+      this.client = null;
     }
     this.guests.clear();
-    if (this.hostConn) {
-      try { this.hostConn.close(); } catch {}
-      this.hostConn = null;
-    }
-    if (this.peer) {
-      try { this.peer.destroy(); } catch {}
-      this.peer = null;
-    }
     this.role = null;
     this.mySlot = 1;
     this.roomCode = '';

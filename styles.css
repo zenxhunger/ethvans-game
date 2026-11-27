@@ -258,6 +258,47 @@ body {
   padding: 0.75rem 1.25rem;
 }
 
+.vs-side-picker {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.vs-player-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.vs-chip {
+  appearance: none;
+  font-family: inherit;
+  font-weight: 900;
+  font-size: 0.8rem;
+  color: var(--ink);
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  padding: 0.28rem 0.72rem;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.vs-chip--healthy {
+  background: #86efac;
+}
+
+.vs-chip--junk {
+  background: #fca5a5;
+}
+
+.vs-chip:active {
+  transform: translate(1px, 1px);
+}
+
 /* Comic buttons */
 .comic-btn {
   appearance: none;

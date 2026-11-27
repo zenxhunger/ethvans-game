@@ -187,11 +187,13 @@ export class FoodlandGame {
   // difficulty: 'easy' | 'medium' | 'hard'
   // playerCount: 1..4
   // storyChapter: null (standard Co-Op/VS) | 1 | 2 | 3 (1-Player 3-Chapter Story Mode!)
+  // vsTeams: array of 'healthy' | 'junk' per player slot (optional)
   constructor(side, {
     playerMode = '1p',
     playerCount = null,
     difficulty = 'medium',
     storyChapter = null,
+    vsTeams = null,
     rosterChoices = null,
     onEnd,
     reducedMotion = false,
@@ -269,20 +271,33 @@ export class FoodlandGame {
       const vsTitle = count >= 3 ? `${count}P TEAM SHOWDOWN` : '2P SHOWDOWN';
       this.bannerText = `${vsTitle} (${this.diff.label.toUpperCase()})! First team to ${this.vsKoGoal} KOs wins!`;
       this.bannerTimer = 3.6;
-      const vsSpawns = [
-        { x: 140, y: count >= 3 ? 255 : VS_H / 2, side: 'healthy', team: 'p1', facing: 1, aim: 0 },
-        { x: VS_W - 140, y: count >= 4 ? 255 : VS_H / 2, side: 'junk', team: 'p2', facing: -1, aim: Math.PI },
-        { x: 140, y: 445, side: 'healthy', team: 'p1', facing: 1, aim: 0 },
-        { x: VS_W - 140, y: 445, side: 'junk', team: 'p2', facing: -1, aim: Math.PI },
-      ];
+
+      const defaultSides = ['healthy', 'junk', 'healthy', 'junk'];
+      const chosenSides = [];
+      for (let i = 0; i < count; i++) {
+        chosenSides.push(vsTeams?.[i] === 'junk' || vsTeams?.[i] === 'healthy' ? vsTeams[i] : defaultSides[i]);
+      }
+
+      const healthyIndices = chosenSides.map((s, i) => (s === 'healthy' ? i : -1)).filter((i) => i >= 0);
+      const junkIndices = chosenSides.map((s, i) => (s === 'junk' ? i : -1)).filter((i) => i >= 0);
+
       this.players = [];
       for (let i = 0; i < count; i++) {
-        const sp = vsSpawns[i];
-        const pl = this._makePlayer(i + 1, sp.x, sp.y, sp.side, pickAvatar(i, sp.side), sp.team, 5);
-        pl.spawnX = sp.x;
-        pl.spawnY = sp.y;
-        pl.facing = sp.facing;
-        pl.aimAngle = sp.aim;
+        const pSide = chosenSides[i];
+        const isHealthyTeam = pSide === 'healthy';
+        const teamList = isHealthyTeam ? healthyIndices : junkIndices;
+        const posInTeam = teamList.indexOf(i);
+        const y = teamList.length === 1
+          ? VS_H / 2
+          : (VS_H / 2 + (posInTeam - (teamList.length - 1) / 2) * 165);
+        const x = isHealthyTeam ? 140 : (VS_W - 140);
+        const team = isHealthyTeam ? 'p1' : 'p2';
+
+        const pl = this._makePlayer(i + 1, x, y, pSide, pickAvatar(i, pSide), team, 5);
+        pl.spawnX = x;
+        pl.spawnY = y;
+        pl.facing = isHealthyTeam ? 1 : -1;
+        pl.aimAngle = isHealthyTeam ? 0 : Math.PI;
         this.players.push(pl);
       }
       this._buildVSArena();
@@ -633,9 +648,7 @@ export class FoodlandGame {
 
   get objectiveText() {
     if (this.playerMode === 'vs') {
-      const label1 = this.playerCount >= 3 ? 'Healthy' : 'P1';
-      const label2 = this.playerCount >= 3 ? 'Junk' : 'P2';
-      return `${label1} ${this.vsScores.p1} - ${this.vsScores.p2} ${label2} (First to ${this.vsKoGoal} KOs)`;
+      return `Healthy ${this.vsScores.p1} - ${this.vsScores.p2} Junk (First to ${this.vsKoGoal} KOs)`;
     }
     const chPrefix = this.storyChapter ? `Day ${this.storyChapter}/3 • ` : '';
     if (!this.bossUnlocked) {
