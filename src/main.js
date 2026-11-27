@@ -1,8 +1,8 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=12';
-import { sfx } from './audio.js?v=12';
-import { CutscenePlayer } from './cutscenes.js?v=12';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=12';
-import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=12';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=13';
+import { sfx } from './audio.js?v=13';
+import { CutscenePlayer } from './cutscenes.js?v=13';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef, SHOP_UPGRADES, COIN_REWARDS } from './game.js?v=13';
+import { OnlineManager, normalizeRoomCode, buildInviteUrl, MAX_ONLINE_PLAYERS } from './net.js?v=13';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -223,7 +223,7 @@ document.getElementById('btnHomeCloset').addEventListener('click', () => {
 
 // Foodland Shop: per-player coins & permanent upgrades saved to localStorage (P1-P4)
 const SHOP_STORAGE_KEY = 'foodland_shop_v1';
-const makeEmptyUpgrades = () => ({ hp: 0, sword: 0, gun: 0, speed: 0, shield: 0 });
+const makeEmptyUpgrades = () => Object.fromEntries(SHOP_UPGRADES.map((u) => [u.id, 0]));
 const makeDefaultShopProfile = () => ({ coins: 0, upgrades: makeEmptyUpgrades() });
 const playerShop = {
   p1: makeDefaultShopProfile(),
@@ -279,12 +279,15 @@ function updateShopButtonBadge() {
 }
 
 function awardCoinsToPlayer(slotNum, amount) {
-  if (!amount || amount <= 0) return;
+  if (!amount || amount <= 0) return 0;
   const key = `p${slotNum}`;
-  if (!playerShop[key]) return;
-  playerShop[key].coins += amount;
+  if (!playerShop[key]) return 0;
+  const magnetLvl = playerShop[key].upgrades.magnet || 0;
+  const boosted = Math.round(amount * (1 + magnetLvl * 0.25));
+  playerShop[key].coins += boosted;
   saveShop();
   updateShopButtonBadge();
+  return boosted;
 }
 
 function renderShop() {

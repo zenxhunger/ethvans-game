@@ -160,6 +160,41 @@ export const SHOP_UPGRADES = [
     desc: '+25% Shield stamina & recharge',
     costs: [45, 90, 150],
   },
+  {
+    id: 'triple',
+    icon: '🔱',
+    name: 'Multi-Shot',
+    desc: 'Fire 2 / 3 / 4 spread shots at once',
+    costs: [90, 170, 260],
+  },
+  {
+    id: 'reach',
+    icon: '🌪️',
+    name: 'Giant Slash',
+    desc: '+22% Wider & longer sword swing',
+    costs: [60, 120, 190],
+  },
+  {
+    id: 'reflect',
+    icon: '⚡',
+    name: 'Super Reflect',
+    desc: 'Reflected shots deal +2 DMG & explode',
+    costs: [65, 130, 210],
+  },
+  {
+    id: 'lifesteal',
+    icon: '🍎',
+    name: 'Victory Snack',
+    desc: 'Heal +1 Heart every 5 / 4 / 3 KOs',
+    costs: [70, 140, 220],
+  },
+  {
+    id: 'magnet',
+    icon: '🧲',
+    name: 'Coin & Heart Magnet',
+    desc: 'Pull hearts/power-ups & +25% win coins',
+    costs: [55, 115, 185],
+  },
 ];
 
 export const COIN_REWARDS = {
@@ -440,9 +475,15 @@ export class FoodlandGame {
     const gunLvl = Math.max(0, Math.min(3, upg.gun || 0));
     const speedLvl = Math.max(0, Math.min(3, upg.speed || 0));
     const shieldLvl = Math.max(0, Math.min(3, upg.shield || 0));
+    const tripleLvl = Math.max(0, Math.min(3, upg.triple || 0));
+    const reachLvl = Math.max(0, Math.min(3, upg.reach || 0));
+    const reflectLvl = Math.max(0, Math.min(3, upg.reflect || 0));
+    const lifestealLvl = Math.max(0, Math.min(3, upg.lifesteal || 0));
+    const magnetLvl = Math.max(0, Math.min(3, upg.magnet || 0));
 
     const maxHp = baseMaxHp + def.bonusHp + hpLvl;
     const maxShieldEnergy = 100 + shieldLvl * 25;
+    const slashReachMult = 1 + reachLvl * 0.22;
     return {
       id,
       x,
@@ -452,12 +493,26 @@ export class FoodlandGame {
       avatar: def.id,
       charName: def.name,
       charDef: def,
-      upgrades: { hp: hpLvl, sword: swordLvl, gun: gunLvl, speed: speedLvl, shield: shieldLvl },
+      upgrades: {
+        hp: hpLvl,
+        sword: swordLvl,
+        gun: gunLvl,
+        speed: speedLvl,
+        shield: shieldLvl,
+        triple: tripleLvl,
+        reach: reachLvl,
+        reflect: reflectLvl,
+        lifesteal: lifestealLvl,
+        magnet: magnetLvl,
+      },
       swordBonus: (def.swordBonus || 0) + swordLvl,
       gunBonus: gunLvl,
       fireCooldownBase: Math.max(0.13, (def.fireCooldown || 0.27) - gunLvl * 0.025),
       speedMult: (def.speedMult || 1) * (1 + speedLvl * 0.1),
       shieldRegenMult: (def.shieldRegenMult || 1) * (1 + shieldLvl * 0.25),
+      slashReachMult,
+      slashRadius: Math.round(56 * slashReachMult),
+      snackKills: 0,
       maxShieldEnergy,
       team,
       hp: maxHp,
@@ -765,9 +820,10 @@ export class FoodlandGame {
     p.slashAngle = p.aimAngle;
     sfx.slash();
 
-    const reach = 78;
-    const sx = p.x + Math.cos(p.slashAngle) * 38;
-    const sy = p.y + Math.sin(p.slashAngle) * 38;
+    const reachMult = p.slashReachMult || 1;
+    const reach = 78 * reachMult;
+    const sx = p.x + Math.cos(p.slashAngle) * (38 * reachMult);
+    const sy = p.y + Math.sin(p.slashAngle) * (38 * reachMult);
     const swordEnemyDmg = 4 + (p.swordBonus ?? p.charDef?.swordBonus ?? 0);
 
     for (const c of this.crates) {
@@ -778,7 +834,7 @@ export class FoodlandGame {
 
     for (const e of this.enemies) {
       if (e.hp > 0 && e.team !== p.team && Math.hypot(e.x - sx, e.y - sy) < reach + e.r * 0.5) {
-        this._damageEnemy(e, swordEnemyDmg, Math.cos(p.slashAngle) * 260, Math.sin(p.slashAngle) * 260);
+        this._damageEnemy(e, swordEnemyDmg, Math.cos(p.slashAngle) * 260, Math.sin(p.slashAngle) * 260, p);
       }
     }
 
@@ -809,7 +865,12 @@ export class FoodlandGame {
     sfx.shoot();
 
     const baseAngle = p.aimAngle;
-    const angles = p.tripleShotTimer > 0 ? [baseAngle - 0.22, baseAngle, baseAngle + 0.22] : [baseAngle];
+    const shotCount = Math.min(5, 1 + (p.upgrades?.triple || 0) + (p.tripleShotTimer > 0 ? 2 : 0));
+    const spreadStep = shotCount >= 4 ? 0.16 : 0.21;
+    const angles = [];
+    for (let i = 0; i < shotCount; i++) {
+      angles.push(baseAngle + (i - (shotCount - 1) / 2) * spreadStep);
+    }
     // Spinach Pistol fires leafy green bolts; Hot Dog Gun fires sizzling ketchup/mustard blasts!
     const isHealthy = p.side === 'healthy';
     const shotDmg = 2 + (p.gunBonus || 0);
@@ -907,7 +968,7 @@ export class FoodlandGame {
     }
   }
 
-  _damageEnemy(e, dmg, kx = 0, ky = 0) {
+  _damageEnemy(e, dmg, kx = 0, ky = 0, killerPlayer = null) {
     e.hp -= dmg;
     e.hitFlash = 0.14;
     e.alerted = true;
@@ -919,6 +980,22 @@ export class FoodlandGame {
       this.score += 120;
       this.addPopup(e.x, e.y - 12, 'POW!', '#fde047');
       this.burstParticles(e.x, e.y, '#ef4444', 14);
+      if (killerPlayer && !killerPlayer.downed && killerPlayer.upgrades?.lifesteal > 0) {
+        const needed = 6 - killerPlayer.upgrades.lifesteal; // Lv1: 5, Lv2: 4, Lv3: 3
+        killerPlayer.snackKills = (killerPlayer.snackKills || 0) + 1;
+        if (killerPlayer.snackKills >= needed) {
+          killerPlayer.snackKills = 0;
+          if (killerPlayer.hp < killerPlayer.maxHp) {
+            killerPlayer.hp = Math.min(killerPlayer.maxHp, killerPlayer.hp + 1);
+            sfx.heal();
+            this.addPopup(killerPlayer.x, killerPlayer.y - 30, '+1 SNACK!', '#86efac');
+            this.burstParticles(killerPlayer.x, killerPlayer.y, '#86efac', 10);
+          } else {
+            this.score += 50;
+            this.addPopup(killerPlayer.x, killerPlayer.y - 30, '+50 SNACK!', '#fde047');
+          }
+        }
+      }
       const anyLow = this.players.some((pl) => pl.hp <= 2);
       if (anyLow && Math.random() < 0.3) {
         this.pickups.push({ x: e.x, y: e.y, r: 14, kind: 'heart', life: 12 });
@@ -1542,7 +1619,7 @@ export class FoodlandGame {
       for (const e of this.enemies) {
         if (e.hp > 0 && e.team !== pr.team && Math.hypot(pr.x - e.x, pr.y - e.y) < e.r + pr.r) {
           pr.life = 0;
-          this._damageEnemy(e, pr.dmg || 1, pr.vx * 0.25, pr.vy * 0.25);
+          this._damageEnemy(e, pr.dmg || 1, pr.vx * 0.25, pr.vy * 0.25, pr.ownerPlayer || null);
           if (pr.explosive) this._bananaBlast(pr.x, pr.y, pr.team, e);
           break;
         }
@@ -1562,17 +1639,20 @@ export class FoodlandGame {
         if (p.downed || p.respawnTimer > 0 || p.team === pr.team) continue;
         if (Math.hypot(pr.x - p.x, pr.y - p.y) < p.r + pr.r + (p.shielding ? 14 : 0)) {
           if (p.shielding && p.shieldBroken <= 0) {
+            const refLvl = p.upgrades?.reflect || 0;
+            const refSpd = 520 + refLvl * 90;
             pr.team = p.team;
             pr.ownerPlayer = p;
-            pr.dmg = 3;
-            pr.vx = Math.cos(p.aimAngle) * 520;
-            pr.vy = Math.sin(p.aimAngle) * 520;
-            pr.color = '#38bdf8';
+            pr.dmg = 3 + refLvl * 2;
+            pr.explosive = pr.explosive || refLvl > 0;
+            pr.vx = Math.cos(p.aimAngle) * refSpd;
+            pr.vy = Math.sin(p.aimAngle) * refSpd;
+            pr.color = refLvl > 0 ? '#facc15' : '#38bdf8';
             pr.coreColor = '#e0f2fe';
-            pr.life = 1.3;
+            pr.life = 1.4;
             p.shieldEnergy = Math.max(0, p.shieldEnergy - 12);
             sfx.block();
-            this.addPopup(p.x, p.y - 28, 'REFLECT!', '#7dd3fc');
+            this.addPopup(p.x, p.y - 28, refLvl > 0 ? 'SUPER REFLECT!' : 'REFLECT!', refLvl > 0 ? '#fde047' : '#7dd3fc');
           } else {
             pr.life = 0;
             this._hurtPlayer(p, 1, pr.x, pr.y);
@@ -1583,9 +1663,27 @@ export class FoodlandGame {
     }
     this.projectiles = this.projectiles.filter((pr) => pr.life > 0);
 
-    // Pickups
+    // Pickups (with Coin & Heart Magnet pull!)
     for (const pk of this.pickups) {
       pk.life -= dt;
+      let pullTarget = null;
+      let pullBestD = Infinity;
+      for (const p of this.players) {
+        if (p.downed || p.respawnTimer > 0) continue;
+        const magLvl = p.upgrades?.magnet || 0;
+        if (magLvl > 0) {
+          const d = Math.hypot(pk.x - p.x, pk.y - p.y);
+          if (d < 120 + magLvl * 75 && d < pullBestD) {
+            pullBestD = d;
+            pullTarget = p;
+          }
+        }
+      }
+      if (pullTarget && pullBestD > 4) {
+        const pullSpd = 175 + (pullTarget.upgrades?.magnet || 1) * 65;
+        pk.x += ((pullTarget.x - pk.x) / pullBestD) * pullSpd * dt;
+        pk.y += ((pullTarget.y - pk.y) / pullBestD) * pullSpd * dt;
+      }
       for (const p of this.players) {
         if (p.downed || p.respawnTimer > 0) continue;
         if (Math.hypot(pk.x - p.x, pk.y - p.y) < pk.r + p.r + 6) {
@@ -2136,7 +2234,7 @@ export class FoodlandGame {
         ctx.lineWidth = 10;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(0, 0, 56, -0.95, 0.95);
+        ctx.arc(0, 0, p.slashRadius || 56, -0.95, 0.95);
         ctx.stroke();
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 4;
