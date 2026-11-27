@@ -94,8 +94,8 @@ export const CHARACTER_ROSTER = {
       explosiveShots: false,
     },
     {
-      id: 'marshmallowMuscle',
-      name: 'Marshmallow Muscle',
+      id: 'muscleMilkshake',
+      name: 'Muscle Milkshake',
       perk: '+2 Sword DMG',
       bonusHp: 1,
       swordBonus: 2,
@@ -212,7 +212,7 @@ export class FoodlandGame {
     const defaults = [
       { healthy: 'carrot', junk: 'pizza' },
       { healthy: 'waterWarrior', junk: 'bigBurger' },
-      { healthy: 'strongStrawberry', junk: 'marshmallowMuscle' },
+      { healthy: 'strongStrawberry', junk: 'muscleMilkshake' },
       { healthy: 'bananaBomb', junk: 'flippingFries' },
     ];
     const pickAvatar = (slotIdx, s) => {

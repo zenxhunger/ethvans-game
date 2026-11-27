@@ -1,8 +1,8 @@
-import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=4';
-import { sfx } from './audio.js?v=4';
-import { CutscenePlayer } from './cutscenes.js?v=4';
-import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=4';
-import { OnlineManager, normalizeRoomCode, MAX_ONLINE_PLAYERS } from './net.js?v=4';
+import { drawFoodlandBackdrop, drawCharacterAvatar } from './art.js?v=5';
+import { sfx } from './audio.js?v=5';
+import { CutscenePlayer } from './cutscenes.js?v=5';
+import { FoodlandGame, DIFFICULTIES, CHARACTER_ROSTER, getCharacterDef } from './game.js?v=5';
+import { OnlineManager, normalizeRoomCode, MAX_ONLINE_PLAYERS } from './net.js?v=5';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -111,7 +111,7 @@ const STORAGE_KEY = 'foodland_closet_v2';
 const rosterChoices = {
   p1: { healthy: 'carrot', junk: 'pizza' },
   p2: { healthy: 'waterWarrior', junk: 'bigBurger' },
-  p3: { healthy: 'strongStrawberry', junk: 'marshmallowMuscle' },
+  p3: { healthy: 'strongStrawberry', junk: 'muscleMilkshake' },
   p4: { healthy: 'bananaBomb', junk: 'flippingFries' },
 };
 let closetEditingPlayer = 1;
@@ -120,7 +120,9 @@ try {
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem('foodland_closet_v1') || 'null');
   for (const k of ['p1', 'p2', 'p3', 'p4']) {
     if (saved?.[k]?.healthy) rosterChoices[k].healthy = saved[k].healthy;
-    if (saved?.[k]?.junk) rosterChoices[k].junk = saved[k].junk;
+    if (saved?.[k]?.junk) {
+      rosterChoices[k].junk = saved[k].junk === 'marshmallowMuscle' ? 'muscleMilkshake' : saved[k].junk;
+    }
   }
 } catch {
   // Ignore storage access errors in restricted contexts

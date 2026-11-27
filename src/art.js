@@ -727,8 +727,8 @@ export function drawBigBurger(ctx, x, y, opts = {}) {
   ctx.restore();
 }
 
-// Closet Junk Hero: Marshmallow Muscle (chunky marshmallow + headband + HUGE flexing biceps!)
-export function drawMarshmallowMuscle(ctx, x, y, opts = {}) {
+// Closet Junk Hero: Muscle Milkshake (strawberry milkshake cup + whipped cream + cherry + striped straw + HUGE flexing biceps!)
+export function drawMuscleMilkshake(ctx, x, y, opts = {}) {
   const { scale = 1, walk = 0, facing = 1 } = opts;
   ctx.save();
   ctx.translate(x, y);
@@ -736,7 +736,7 @@ export function drawMarshmallowMuscle(ctx, x, y, opts = {}) {
 
   ctx.fillStyle = 'rgba(0,0,0,0.2)';
   ctx.beginPath();
-  ctx.ellipse(0, 31, 21, 6.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 32, 21, 6.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
   const swing = Math.sin(walk * 9) * 5;
@@ -744,60 +744,111 @@ export function drawMarshmallowMuscle(ctx, x, y, opts = {}) {
   ctx.lineWidth = 3.4;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(-8, 19); ctx.lineTo(-10 - swing * 0.5, 31);
-  ctx.moveTo(8, 19); ctx.lineTo(10 + swing * 0.5, 31);
+  ctx.moveTo(-7, 20); ctx.lineTo(-10 - swing * 0.5, 32);
+  ctx.moveTo(7, 20); ctx.lineTo(10 + swing * 0.5, 32);
   ctx.stroke();
 
-  // HUGE cartoon marshmallow muscles!
-  ctx.fillStyle = '#fffdf7';
+  // HUGE flexing milkshake muscles!
+  ctx.fillStyle = '#f9a8d4';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.8;
   // Left giant bicep & fist
   ctx.beginPath();
-  ctx.ellipse(-25, 1, 11, 8, -0.2, 0, Math.PI * 2);
+  ctx.ellipse(-24, 1, 11, 8, -0.2, 0, Math.PI * 2);
   ctx.fill(); ctx.stroke();
   ctx.beginPath();
-  ctx.arc(-31, -10, 7.5, 0, Math.PI * 2);
+  ctx.arc(-30, -10, 7.5, 0, Math.PI * 2);
   ctx.fill(); ctx.stroke();
   // Right giant bicep & fist
   ctx.beginPath();
-  ctx.ellipse(25, 1, 11, 8, 0.2, 0, Math.PI * 2);
+  ctx.ellipse(24, 1, 11, 8, 0.2, 0, Math.PI * 2);
   ctx.fill(); ctx.stroke();
   ctx.beginPath();
-  ctx.arc(31, -10, 7.5, 0, Math.PI * 2);
+  ctx.arc(30, -10, 7.5, 0, Math.PI * 2);
   ctx.fill(); ctx.stroke();
 
-  // Fluffy marshmallow cylinder body
-  ctx.fillStyle = '#ffffff';
-  drawRoundedRect(ctx, -20, -24, 40, 45, 12);
+  // Striped bendy straw sticking out top right
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 6.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(7, -22);
+  ctx.lineTo(12, -37);
+  ctx.lineTo(22, -39);
+  ctx.stroke();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 3.2;
+  ctx.stroke();
+  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = 3.2;
+  ctx.setLineDash([4, 4]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Tapered strawberry milkshake cup
+  ctx.fillStyle = '#f472b6';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.moveTo(-19, -15);
+  ctx.lineTo(19, -15);
+  ctx.lineTo(14, 21);
+  ctx.lineTo(-14, 21);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Lightly toasted golden top
-  ctx.fillStyle = '#fed7aa';
+  // Diner cup vertical shine stripe
+  ctx.fillStyle = '#fbcfe8';
   ctx.beginPath();
-  ctx.ellipse(0, -22, 18, 5.5, 0, 0, Math.PI * 2);
+  ctx.moveTo(-13, -12);
+  ctx.lineTo(-7, -12);
+  ctx.lineTo(-5, 18);
+  ctx.lineTo(-10, 18);
+  ctx.closePath();
   ctx.fill();
-  ctx.stroke();
 
-  // Red workout headband!
+  // Red workout headband around cup rim
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(-19, -15, 38, 6);
+  ctx.strokeRect(-19, -15, 38, 6);
+
+  // Fluffy whipped cream swirl on top
+  ctx.fillStyle = '#fffdf7';
+  const creamPuffs = [
+    [-12, -19, 8],
+    [12, -19, 8],
+    [-5, -24, 9],
+    [5, -24, 9],
+    [0, -29, 8],
+  ];
+  for (const [cx, cy, cr] of creamPuffs) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Bright red cherry on top!
   ctx.fillStyle = '#ef4444';
-  ctx.fillRect(-20, -16, 40, 6);
-  ctx.strokeRect(-20, -16, 40, 6);
+  ctx.beginPath();
+  ctx.arc(0, -36, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
 
-  // Determined eyes & grin
+  // Determined eyes & heroic grin
   ctx.fillStyle = INK;
   ctx.beginPath();
-  ctx.arc(-7 + facing * 1.5, -4, 3, 0, Math.PI * 2);
-  ctx.arc(7 + facing * 1.5, -4, 3, 0, Math.PI * 2);
+  ctx.arc(-6 + facing * 1.5, -2, 2.9, 0, Math.PI * 2);
+  ctx.arc(6 + facing * 1.5, -2, 2.9, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.4;
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.moveTo(-7 + facing * 2, 5);
-  ctx.quadraticCurveTo(facing * 2, 13, 8 + facing * 2, 5);
+  ctx.moveTo(-7 + facing * 2, 6);
+  ctx.quadraticCurveTo(facing * 2, 14, 8 + facing * 2, 6);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
@@ -858,8 +909,9 @@ export function drawCharacterAvatar(ctx, avatarId, x, y, opts = {}) {
     case 'bigBurger':
       drawBigBurger(ctx, x, y, opts);
       break;
+    case 'muscleMilkshake':
     case 'marshmallowMuscle':
-      drawMarshmallowMuscle(ctx, x, y, opts);
+      drawMuscleMilkshake(ctx, x, y, opts);
       break;
     case 'flippingFries':
       drawFlippingFries(ctx, x, y, opts);
