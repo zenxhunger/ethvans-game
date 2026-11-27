@@ -1,0 +1,2016 @@
+import {
+  INK,
+  drawRoundedRect,
+  drawCarrot,
+  drawApple,
+  drawBroccoliChar,
+  drawBroccoliTree,
+  drawSodaKing,
+  drawPizza,
+  drawBurger,
+  drawFries,
+  drawFryTower,
+  drawObjectiveCrate,
+  drawAimedWeapon,
+  drawAimSight,
+  drawCrosshair,
+  drawCharacterAvatar,
+} from './art.js';
+import { sfx } from './audio.js';
+
+const VS_W = 1180;
+const VS_H = 700;
+const VS_KO_GOAL = 3;
+
+// Single source of truth for playable Closet characters & their special perks!
+export const CHARACTER_ROSTER = {
+  healthy: [
+    {
+      id: 'carrot',
+      name: 'Agent Carrot',
+      perk: 'Balanced Hero',
+      bonusHp: 0,
+      swordBonus: 0,
+      speedMult: 1.0,
+      fireCooldown: 0.27,
+      shieldRegenMult: 1.0,
+      explosiveShots: false,
+    },
+    {
+      id: 'bananaBomb',
+      name: 'Banana Bomb',
+      perk: 'Splash Blasts!',
+      bonusHp: 0,
+      swordBonus: 0,
+      speedMult: 1.02,
+      fireCooldown: 0.28,
+      shieldRegenMult: 1.0,
+      explosiveShots: true,
+    },
+    {
+      id: 'strongStrawberry',
+      name: 'Strong Strawberry',
+      perk: '+2 Sword DMG',
+      bonusHp: 1,
+      swordBonus: 2,
+      speedMult: 0.98,
+      fireCooldown: 0.27,
+      shieldRegenMult: 1.0,
+      explosiveShots: false,
+    },
+    {
+      id: 'waterWarrior',
+      name: 'Water Warrior',
+      perk: 'Fast + Shield+',
+      bonusHp: 0,
+      swordBonus: 0,
+      speedMult: 1.16,
+      fireCooldown: 0.25,
+      shieldRegenMult: 1.5,
+      explosiveShots: false,
+    },
+  ],
+  junk: [
+    {
+      id: 'pizza',
+      name: 'Captain Pizza',
+      perk: 'Balanced Raider',
+      bonusHp: 0,
+      swordBonus: 0,
+      speedMult: 1.0,
+      fireCooldown: 0.27,
+      shieldRegenMult: 1.0,
+      explosiveShots: false,
+    },
+    {
+      id: 'bigBurger',
+      name: 'Big Burger',
+      perk: '+2 Extra HP',
+      bonusHp: 2,
+      swordBonus: 1,
+      speedMult: 0.95,
+      fireCooldown: 0.27,
+      shieldRegenMult: 1.15,
+      explosiveShots: false,
+    },
+    {
+      id: 'marshmallowMuscle',
+      name: 'Marshmallow Muscle',
+      perk: '+2 Sword DMG',
+      bonusHp: 1,
+      swordBonus: 2,
+      speedMult: 0.98,
+      fireCooldown: 0.27,
+      shieldRegenMult: 1.0,
+      explosiveShots: false,
+    },
+    {
+      id: 'flippingFries',
+      name: 'Flipping Fries',
+      perk: 'Rapid Fire + Flip',
+      bonusHp: 0,
+      swordBonus: 0,
+      speedMult: 1.14,
+      fireCooldown: 0.18,
+      shieldRegenMult: 1.0,
+      explosiveShots: false,
+    },
+  ],
+};
+
+export function getCharacterDef(side, id) {
+  const list = CHARACTER_ROSTER[side] || CHARACTER_ROSTER.healthy;
+  return list.find((c) => c.id === id) || list[0];
+}
+
+export const DIFFICULTIES = {
+  easy: {
+    key: 'easy',
+    label: 'Easy',
+    crates: 6,
+    worldW: 1780,
+    worldH: 1140,
+    crateHp: 3,
+    guardCount: 8,
+    enemyHpScale: 0.6, // Lower opponent health (2–3 HP)
+    bossHpSolo: 16,
+    bossHpCoop: 22,
+    alarmEvery: 3,
+    alarmCount: 2,
+    playerMaxHp: 6,
+    enemySpeedScale: 0.82,
+  },
+  medium: {
+    key: 'medium',
+    label: 'Medium',
+    crates: 15,
+    worldW: 2260,
+    worldH: 1460,
+    crateHp: 4,
+    guardCount: 14,
+    enemyHpScale: 1.0, // Normal opponent health (4–5 HP)
+    bossHpSolo: 26,
+    bossHpCoop: 34,
+    alarmEvery: 3,
+    alarmCount: 3,
+    playerMaxHp: 5,
+    enemySpeedScale: 0.95,
+  },
+  hard: {
+    key: 'hard',
+    label: 'Hard',
+    crates: 22,
+    worldW: 2680,
+    worldH: 1680,
+    crateHp: 5,
+    guardCount: 20,
+    enemyHpScale: 1.55, // High opponent health (6–8 HP)
+    bossHpSolo: 38,
+    bossHpCoop: 48,
+    alarmEvery: 4,
+    alarmCount: 4,
+    playerMaxHp: 5,
+    enemySpeedScale: 1.05,
+  },
+};
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function dist(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+export class FoodlandGame {
+  // playerMode: '1p' | 'coop' | 'vs'
+  // difficulty: 'easy' | 'medium' | 'hard'
+  constructor(side, { playerMode = '1p', difficulty = 'medium', rosterChoices = null, onEnd, reducedMotion = false }) {
+    this.side = side;
+    this.playerMode = playerMode;
+    this.diff = DIFFICULTIES[difficulty] || DIFFICULTIES.medium;
+    this.onEnd = onEnd;
+    this.reducedMotion = reducedMotion;
+
+    const p1Healthy = rosterChoices?.p1?.healthy || 'carrot';
+    const p1Junk = rosterChoices?.p1?.junk || 'pizza';
+    const p2Healthy = rosterChoices?.p2?.healthy || 'waterWarrior';
+    const p2Junk = rosterChoices?.p2?.junk || 'bigBurger';
+
+    this.worldW = playerMode === 'vs' ? VS_W : this.diff.worldW;
+    this.worldH = playerMode === 'vs' ? VS_H : this.diff.worldH;
+    this.bossGateX = this.worldW - 420;
+
+    this.time = 0;
+    this.score = 0;
+    this.shake = 0;
+    this.ended = false;
+    this.alarmWavesTriggered = 0;
+
+    this.camera = { x: 0, y: 0, zoom: 1 };
+    this.obstacles = [];
+    this.crates = [];
+    this.enemies = [];
+    this.projectiles = [];
+    this.pickups = [];
+    this.particles = [];
+    this.popups = [];
+    this.bossUnlocked = false;
+    this.boss = null;
+    this.mouseScreen = { active: false, x: 0, y: 0 };
+    this._netPopups = [];
+    this._netBursts = [];
+
+    // VS mode state
+    this.vsScores = { p1: 0, p2: 0 };
+    this.vsPowerupTimer = 5.5;
+    this.vsGuardRespawn = { p1: 0, p2: 0 };
+
+    if (playerMode === 'vs') {
+      this.bannerText = `2P SHOWDOWN (${this.diff.label.toUpperCase()})! First to 3 KOs wins Foodland!`;
+      this.bannerTimer = 3.6;
+      this.players = [
+        this._makePlayer(1, 140, VS_H / 2, 'healthy', p1Healthy, 'p1', 5),
+        this._makePlayer(2, VS_W - 140, VS_H / 2, 'junk', p2Junk, 'p2', 5),
+      ];
+      this.players[1].facing = -1;
+      this.players[1].aimAngle = Math.PI;
+      this._buildVSArena();
+    } else {
+      const isHealthy = side === 'healthy';
+      this.bannerText = isHealthy
+        ? `${this.diff.label.toUpperCase()}: Smash all ${this.diff.crates} Junk Weapon Crates!`
+        : `${this.diff.label.toUpperCase()}: Capture all ${this.diff.crates} Healthy Supply Crates!`;
+      this.bannerTimer = 4.0;
+
+      const p1 = this._makePlayer(
+        1,
+        170,
+        this.worldH / 2 - (playerMode === 'coop' ? 44 : 0),
+        side,
+        isHealthy ? p1Healthy : p1Junk,
+        'heroes',
+        this.diff.playerMaxHp
+      );
+      this.players = [p1];
+      if (playerMode === 'coop') {
+        const p2 = this._makePlayer(
+          2,
+          170,
+          this.worldH / 2 + 44,
+          side,
+          isHealthy ? p2Healthy : p2Junk,
+          'heroes',
+          this.diff.playerMaxHp
+        );
+        this.players.push(p2);
+      }
+      this._buildCampaignLevel();
+    }
+  }
+
+  _makePlayer(id, x, y, side, avatar, team, baseMaxHp) {
+    const def = getCharacterDef(side, avatar);
+    const maxHp = baseMaxHp + def.bonusHp;
+    return {
+      id,
+      x,
+      y,
+      r: 22,
+      side,
+      avatar: def.id,
+      charName: def.name,
+      charDef: def,
+      team,
+      hp: maxHp,
+      maxHp,
+      facing: 1,
+      aimAngle: 0,
+      activeWeapon: 'gun',
+      walk: 0,
+      invuln: 0,
+      slashCooldown: 0,
+      slashTimer: 0,
+      slashAngle: 0,
+      shootCooldown: 0,
+      shielding: false,
+      shieldEnergy: 100,
+      shieldBroken: 0,
+      downed: false,
+      reviveProgress: 0,
+      respawnTimer: 0,
+      tripleShotTimer: 0,
+      speedBoostTimer: 0,
+    };
+  }
+
+  _buildCampaignLevel() {
+    const isHealthy = this.side === 'healthy';
+    const propKind = isHealthy ? 'fryTower' : 'broccoliTree';
+    const minX = 350;
+    const maxX = this.bossGateX - 110;
+    const minY = 140;
+    const maxY = this.worldH - 140;
+
+    // Scenic cover obstacles neatly distributed on a staggered grid
+    const obsCols = this.diff.key === 'hard' ? 5 : this.diff.key === 'medium' ? 4 : 3;
+    const obsRows = this.diff.key === 'hard' ? 4 : 3;
+    for (let c = 0; c < obsCols; c++) {
+      for (let r = 0; r < obsRows; r++) {
+        const x = minX + ((c + 0.5) / obsCols) * (maxX - minX) + (r % 2 === 0 ? -38 : 38);
+        const y = minY + ((r + 0.5) / obsRows) * (maxY - minY);
+        // Keep central main road open
+        if (Math.abs(y - this.worldH / 2) < 115) continue;
+        this.obstacles.push({ x, y, r: 34, kind: propKind });
+      }
+    }
+
+    // Well-spaced Objective Crates (6 Easy, 15 Medium, 22 Hard!)
+    const targetCrates = this.diff.crates;
+    const cols = targetCrates <= 6 ? 3 : targetCrates <= 15 ? 5 : 6;
+    const rows = Math.ceil(targetCrates / cols);
+    let created = 0;
+    for (let r = 0; r < rows && created < targetCrates; r++) {
+      const remaining = targetCrates - created;
+      const inThisRow = Math.min(cols, remaining);
+      for (let c = 0; c < inThisRow; c++) {
+        let cx = minX + ((c + 0.5) / inThisRow) * (maxX - minX) + ((r % 2) ? 28 : -28);
+        let cy = minY + ((r + 0.5) / rows) * (maxY - minY);
+
+        // Nudge off any obstacle if too close
+        for (const ob of this.obstacles) {
+          const d = Math.hypot(cx - ob.x, cy - ob.y);
+          if (d < 85) {
+            cy += cy < this.worldH / 2 ? -60 : 60;
+          }
+        }
+        cx = clamp(cx, minX, maxX);
+        cy = clamp(cy, minY, maxY);
+
+        this.crates.push({
+          id: created,
+          x: cx,
+          y: cy,
+          r: 27,
+          hp: this.diff.crateHp,
+          maxHp: this.diff.crateHp,
+          broken: false,
+          hitFlash: 0,
+        });
+        created += 1;
+      }
+    }
+
+    // Kingdom Guards defending the crates (scaled by difficulty!)
+    const kinds = isHealthy ? ['pizza', 'burger', 'fries'] : ['carrot', 'broccoli', 'apple'];
+    for (let i = 0; i < this.diff.guardCount; i++) {
+      const crate = this.crates[i % this.crates.length];
+      const ang = (i * 2.39996) % (Math.PI * 2);
+      const gx = clamp(crate.x + Math.cos(ang) * 95, 340, this.bossGateX - 70);
+      const gy = clamp(crate.y + Math.sin(ang) * 95, 110, this.worldH - 110);
+      this._spawnEnemy(gx, gy, kinds[i % kinds.length], 'enemies');
+    }
+
+    // 2-Phase Kingdom Boss (NO MECH — fights on foot!)
+    const bossHp = this.playerMode === 'coop' ? this.diff.bossHpCoop : this.diff.bossHpSolo;
+    this.boss = {
+      x: this.worldW - 210,
+      y: this.worldH / 2,
+      r: 35,
+      hp: bossHp,
+      maxHp: bossHp,
+      facing: -1,
+      walk: 0,
+      hitFlash: 0,
+      attackTimer: 1.2,
+      telegraphTimer: 0,
+      pendingDashVx: 0,
+      pendingDashVy: 0,
+      dashTimer: 0,
+      dashVx: 0,
+      dashVy: 0,
+      dashComboLeft: 0,
+      enraged: false,
+      minionCooldown: 7.0,
+      alive: true,
+      name: isHealthy ? 'Soda Can Junk King' : 'Carrot King',
+    };
+  }
+
+  _buildVSArena() {
+    const leftTrees = [[310, 175], [310, 525], [470, 350]];
+    const rightTowers = [[VS_W - 310, 175], [VS_W - 310, 525], [VS_W - 470, 350]];
+    for (const [x, y] of leftTrees) {
+      this.obstacles.push({ x, y, r: 32, kind: 'broccoliTree' });
+    }
+    for (const [x, y] of rightTowers) {
+      this.obstacles.push({ x, y, r: 32, kind: 'fryTower' });
+    }
+
+    this._spawnEnemy(250, 260, 'apple', 'p1');
+    this._spawnEnemy(250, 440, 'carrot', 'p1');
+    this._spawnEnemy(VS_W - 250, 260, 'fries', 'p2');
+    this._spawnEnemy(VS_W - 250, 440, 'pizza', 'p2');
+  }
+
+  _spawnEnemy(x, y, kind, team = 'enemies', alerted = false) {
+    const ranged = kind === 'fries' || kind === 'apple';
+    const charger = kind === 'burger' || kind === 'broccoli';
+    const rusher = kind === 'pizza' || kind === 'carrot';
+
+    const baseHp = charger ? 5 : 4;
+    const coopBonus = this.playerMode === 'coop' ? 1 : 0;
+    const scaledHp = Math.max(2, Math.round(baseHp * this.diff.enemyHpScale) + coopBonus);
+    const speedBase = charger ? 72 : ranged ? 74 : rusher ? 98 : 82;
+
+    this.enemies.push({
+      x,
+      y,
+      homeX: x,
+      homeY: y,
+      kind,
+      team,
+      r: charger ? 24 : 21,
+      hp: scaledHp,
+      maxHp: scaledHp,
+      speed: speedBase * this.diff.enemySpeedScale,
+      ranged,
+      charger,
+      alerted,
+      facing: team === 'p1' ? 1 : -1,
+      walk: Math.random() * 5,
+      shootTimer: 1.0 + Math.random() * 0.9,
+      burstLeft: 0,
+      burstDelay: 0,
+      dashCooldown: 1.9 + Math.random() * 1.4,
+      telegraphTimer: 0,
+      dashTimer: 0,
+      dashVx: 0,
+      dashVy: 0,
+      hitFlash: 0,
+      knockX: 0,
+      knockY: 0,
+    });
+  }
+
+  _spawnAlarmWave() {
+    this.alarmWavesTriggered += 1;
+    sfx.alarm();
+    const isHealthy = this.side === 'healthy';
+    const kinds = isHealthy ? ['pizza', 'burger', 'fries', 'pizza'] : ['carrot', 'broccoli', 'apple', 'carrot'];
+    const count = this.diff.alarmCount + (this.playerMode === 'coop' ? 1 : 0);
+    const anchor = this.players.find((p) => !p.downed) || this.players[0];
+
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + Math.random() * 0.5;
+      const sx = clamp(anchor.x + Math.cos(angle) * 430, 80, this.bossGateX - 50);
+      const sy = clamp(anchor.y + Math.sin(angle) * 360, 80, this.worldH - 80);
+      this._spawnEnemy(sx, sy, kinds[i % kinds.length], 'enemies', true);
+      this.burstParticles(sx, sy, '#ef4444', 10);
+    }
+
+    this.bannerText = `ALARM WAVE ${this.alarmWavesTriggered}! Reinforcements inbound!`;
+    this.bannerTimer = 3.0;
+    if (!this.reducedMotion) this.shake = 7;
+  }
+
+  get remainingCrates() {
+    return this.crates.filter((c) => !c.broken).length;
+  }
+
+  get destroyedCrates() {
+    return this.crates.length - this.remainingCrates;
+  }
+
+  get objectiveText() {
+    if (this.playerMode === 'vs') {
+      return `P1 ${this.vsScores.p1} - ${this.vsScores.p2} P2 (First to ${VS_KO_GOAL} KOs)`;
+    }
+    if (!this.bossUnlocked) {
+      return this.side === 'healthy'
+        ? `Weapons Smashed: ${this.destroyedCrates} / ${this.crates.length}`
+        : `Supplies Taken: ${this.destroyedCrates} / ${this.crates.length}`;
+    }
+    const rageTag = this.boss.enraged ? ' [RAGE!]' : '';
+    return this.side === 'healthy'
+      ? `Soda Can King${rageTag}: ${Math.max(0, this.boss.hp)}/${this.boss.maxHp} HP`
+      : `Carrot King${rageTag}: ${Math.max(0, this.boss.hp)}/${this.boss.maxHp} HP`;
+  }
+
+  addPopup(x, y, text, color = '#ffd84d') {
+    this.popups.push({ x, y, text, color, life: 0.78, maxLife: 0.78 });
+    this._netPopups.push([Math.round(x), Math.round(y), text, color]);
+  }
+
+  burstParticles(x, y, color, count = 10) {
+    this._netBursts.push([Math.round(x), Math.round(y), color, Math.min(count, 16)]);
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 75 + Math.random() * 185;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        r: 3 + Math.random() * 4.5,
+        color,
+        life: 0.38 + Math.random() * 0.25,
+      });
+    }
+  }
+
+  triggerSlash(playerIndex = 0) {
+    const p = this.players[playerIndex];
+    if (!p || this.ended || p.downed || p.respawnTimer > 0 || p.slashCooldown > 0) return;
+
+    p.activeWeapon = 'sword';
+    p.slashCooldown = 0.27;
+    p.slashTimer = 0.16;
+    p.slashAngle = p.aimAngle;
+    sfx.slash();
+
+    const reach = 78;
+    const sx = p.x + Math.cos(p.slashAngle) * 38;
+    const sy = p.y + Math.sin(p.slashAngle) * 38;
+    const swordEnemyDmg = 4 + (p.charDef?.swordBonus || 0);
+
+    for (const c of this.crates) {
+      if (!c.broken && Math.hypot(c.x - sx, c.y - sy) < reach) {
+        this._damageCrate(c, 2 + (p.charDef?.swordBonus > 0 ? 1 : 0));
+      }
+    }
+
+    for (const e of this.enemies) {
+      if (e.hp > 0 && e.team !== p.team && Math.hypot(e.x - sx, e.y - sy) < reach + e.r * 0.5) {
+        this._damageEnemy(e, swordEnemyDmg, Math.cos(p.slashAngle) * 260, Math.sin(p.slashAngle) * 260);
+      }
+    }
+
+    if (this.boss && this.bossUnlocked && this.boss.alive) {
+      if (Math.hypot(this.boss.x - sx, this.boss.y - sy) < reach + this.boss.r) {
+        this._damageBoss(swordEnemyDmg);
+      }
+    }
+
+    if (this.playerMode === 'vs') {
+      for (const other of this.players) {
+        if (other !== p && !other.downed && other.respawnTimer <= 0) {
+          if (Math.hypot(other.x - sx, other.y - sy) < reach + other.r * 0.5) {
+            this._hurtPlayer(other, 2, p.x, p.y);
+          }
+        }
+      }
+    }
+  }
+
+  triggerShoot(playerIndex = 0) {
+    const p = this.players[playerIndex];
+    if (!p || this.ended || p.downed || p.respawnTimer > 0 || p.shootCooldown > 0) return;
+
+    p.activeWeapon = 'gun';
+    p.shootCooldown = p.charDef?.fireCooldown || 0.27;
+    sfx.shoot();
+
+    const baseAngle = p.aimAngle;
+    const angles = p.tripleShotTimer > 0 ? [baseAngle - 0.22, baseAngle, baseAngle + 0.22] : [baseAngle];
+    // Spinach Pistol fires leafy green bolts; Hot Dog Gun fires sizzling ketchup/mustard blasts!
+    const isHealthy = p.side === 'healthy';
+
+    for (const a of angles) {
+      const dx = Math.cos(a);
+      const dy = Math.sin(a);
+      this.projectiles.push({
+        x: p.x + dx * 28,
+        y: p.y + dy * 28,
+        vx: dx * 560,
+        vy: dy * 560,
+        r: p.charDef?.explosiveShots ? 10 : 8.5,
+        dmg: 2,
+        explosive: Boolean(p.charDef?.explosiveShots),
+        team: p.team,
+        ownerPlayer: p,
+        color: p.charDef?.explosiveShots ? '#facc15' : (isHealthy ? '#22c55e' : '#ef4444'),
+        coreColor: p.charDef?.explosiveShots ? '#f97316' : (isHealthy ? '#bbf7d0' : '#fde047'),
+        life: 1.3,
+      });
+    }
+  }
+
+  _damageCrate(c, dmg) {
+    c.hp -= dmg;
+    c.hitFlash = 0.14;
+    this.burstParticles(c.x, c.y, '#facc15', 7);
+
+    for (const e of this.enemies) {
+      if (dist(e, c) < 520) e.alerted = true;
+    }
+
+    if (c.hp <= 0) {
+      c.broken = true;
+      this.score += 175;
+      sfx.crateBreak();
+      this.burstParticles(c.x, c.y, this.side === 'healthy' ? '#f97316' : '#4ade80', 18);
+      this.addPopup(c.x, c.y - 16, this.side === 'healthy' ? 'SMASHED!' : 'CAPTURED!', '#ffd84d');
+      if (!this.reducedMotion) this.shake = 6;
+
+      const anyoneHurt = this.players.some((pl) => pl.hp < pl.maxHp);
+      const dropChance = this.diff.key === 'easy' ? 0.65 : this.diff.key === 'medium' ? 0.48 : 0.38;
+      if (anyoneHurt && Math.random() < dropChance) {
+        this.pickups.push({ x: c.x, y: c.y, r: 14, kind: 'heart', life: 16 });
+      }
+
+      if (this.remainingCrates === 0 && !this.bossUnlocked) {
+        this.bossUnlocked = true;
+        sfx.bossGate();
+        this.bannerText = this.side === 'healthy'
+          ? 'GATE OPEN! Soda Can Junk King awaits to the EAST!'
+          : 'GATE OPEN! Crowned Carrot King awaits to the EAST!';
+        this.bannerTimer = 4.6;
+      } else if (this.destroyedCrates % this.diff.alarmEvery === 0) {
+        this._spawnAlarmWave();
+      }
+    } else {
+      sfx.hit();
+      this.addPopup(c.x, c.y - 12, 'CRACK!', '#fef08a');
+    }
+  }
+
+  _damageEnemy(e, dmg, kx = 0, ky = 0) {
+    e.hp -= dmg;
+    e.hitFlash = 0.14;
+    e.alerted = true;
+    e.knockX = kx;
+    e.knockY = ky;
+    sfx.hit();
+    this.burstParticles(e.x, e.y, '#fbbf24', 8);
+    if (e.hp <= 0) {
+      this.score += 120;
+      this.addPopup(e.x, e.y - 12, 'POW!', '#fde047');
+      this.burstParticles(e.x, e.y, '#ef4444', 14);
+      const anyLow = this.players.some((pl) => pl.hp <= 2);
+      if (anyLow && Math.random() < 0.3) {
+        this.pickups.push({ x: e.x, y: e.y, r: 14, kind: 'heart', life: 12 });
+      }
+    }
+  }
+
+  _damageBoss(dmg) {
+    const b = this.boss;
+    b.hp -= dmg;
+    b.hitFlash = 0.14;
+    sfx.hit();
+    this.burstParticles(b.x, b.y, '#ffd84d', 10);
+    this.addPopup(b.x, b.y - 30, 'WHAM!', '#fde047');
+    if (!this.reducedMotion) this.shake = 5;
+
+    if (!b.enraged && b.hp > 0 && b.hp <= b.maxHp / 2) {
+      b.enraged = true;
+      sfx.rage();
+      this.bannerText = `${b.name.toUpperCase()} ENTERS ROYAL RAGE!`;
+      this.bannerTimer = 3.5;
+      this.addPopup(b.x, b.y - 54, 'ROYAL RAGE!', '#ef4444');
+      if (!this.reducedMotion) this.shake = 10;
+      this._spawnBossMinions(this.diff.key === 'easy' ? 1 : 2);
+    }
+
+    if (b.hp <= 0) {
+      b.alive = false;
+      this.score += 750;
+      this.burstParticles(b.x, b.y, '#ffd84d', 40);
+      this._finish({ won: true });
+    }
+  }
+
+  _spawnBossMinions(count) {
+    const isHealthy = this.side === 'healthy';
+    const kinds = isHealthy ? ['pizza', 'fries'] : ['carrot', 'apple'];
+    for (let i = 0; i < count; i++) {
+      const sy = this.boss.y + (i === 0 ? -150 : 150);
+      this._spawnEnemy(
+        clamp(this.boss.x - 110, this.bossGateX + 40, this.worldW - 80),
+        clamp(sy, 110, this.worldH - 110),
+        kinds[i % kinds.length],
+        'enemies',
+        true
+      );
+    }
+  }
+
+  _hurtPlayer(p, amount, srcX, srcY) {
+    if (p.invuln > 0 || p.downed || p.respawnTimer > 0 || this.ended) return;
+
+    if (p.shielding && p.shieldBroken <= 0) {
+      sfx.block();
+      p.shieldEnergy = Math.max(0, p.shieldEnergy - 22);
+      if (p.shieldEnergy <= 0) {
+        p.shieldBroken = 1.8;
+        p.shielding = false;
+        this.addPopup(p.x, p.y - 28, 'GUARD BREAK!', '#fca5a5');
+      } else {
+        this.addPopup(p.x, p.y - 26, p.side === 'healthy' ? 'EGG BLOCK!' : 'NUGGET BLOCK!', '#7dd3fc');
+      }
+      this.burstParticles(p.x, p.y, '#bae6fd', 8);
+      return;
+    }
+
+    p.hp = Math.max(0, p.hp - amount);
+    p.invuln = 0.68;
+    sfx.hurt();
+    if (!this.reducedMotion) this.shake = 7;
+    this.addPopup(p.x, p.y - 24, 'OUCH!', '#fca5a5');
+
+    const a = Math.atan2(p.y - srcY, p.x - srcX);
+    p.x = clamp(p.x + Math.cos(a) * 26, 48, this.worldW - 48);
+    p.y = clamp(p.y + Math.sin(a) * 26, 48, this.worldH - 48);
+
+    if (p.hp <= 0) {
+      if (this.playerMode === 'vs') {
+        const scorerKey = p.id === 1 ? 'p2' : 'p1';
+        this.vsScores[scorerKey] += 1;
+        this.burstParticles(p.x, p.y, '#ffd84d', 24);
+        this.addPopup(p.x, p.y - 30, 'KO!', '#ffd84d');
+        sfx.crateBreak();
+        if (this.vsScores[scorerKey] >= VS_KO_GOAL) {
+          this._finish({ won: true, vsWinner: scorerKey === 'p1' ? 1 : 2 });
+        } else {
+          p.respawnTimer = 2.2;
+          this.bannerText = `${scorerKey === 'p1' ? 'P1 Agent Carrot' : 'P2 Captain Pizza'} scores a KO! (${this.vsScores.p1} - ${this.vsScores.p2})`;
+          this.bannerTimer = 2.4;
+        }
+      } else if (this.playerMode === 'coop') {
+        p.downed = true;
+        p.reviveProgress = 0;
+        this.addPopup(p.x, p.y - 32, 'DOWNED!', '#ef4444');
+        const allDown = this.players.every((pl) => pl.downed);
+        if (allDown) {
+          this._finish({ won: false });
+        } else {
+          this.bannerText = `P${p.id} is DOWN! Stand next to them to REVIVE!`;
+          this.bannerTimer = 3.2;
+        }
+      } else {
+        this._finish({ won: false });
+      }
+    }
+  }
+
+  _finish(extra) {
+    this.ended = true;
+    if (extra.won) sfx.victory();
+    else sfx.defeat();
+
+    this.onEnd({
+      won: extra.won,
+      vsWinner: extra.vsWinner || null,
+      vsScores: { ...this.vsScores },
+      playerMode: this.playerMode,
+      difficultyLabel: this.diff.label,
+      side: this.side,
+      score: this.score,
+      cratesDone: this.destroyedCrates,
+      cratesTotal: this.crates.length,
+      timeSeconds: Math.round(this.time),
+    });
+  }
+
+  _resolveObstacles(ent, isPlayer = false) {
+    ent.x = clamp(ent.x, 48, this.worldW - 48);
+    ent.y = clamp(ent.y, 48, this.worldH - 48);
+
+    if (this.playerMode !== 'vs' && !this.bossUnlocked && isPlayer && ent.x > this.bossGateX - 18) {
+      ent.x = this.bossGateX - 18;
+    }
+
+    for (const ob of this.obstacles) {
+      const dx = ent.x - ob.x;
+      const dy = ent.y - ob.y;
+      const d = Math.hypot(dx, dy);
+      const minD = ent.r + ob.r;
+      if (d > 0 && d < minD) {
+        const push = minD - d;
+        ent.x += (dx / d) * push;
+        ent.y += (dy / d) * push;
+      }
+    }
+  }
+
+  _findNearestPlayerForEnemy(e) {
+    let best = null;
+    let bestD = Infinity;
+    for (const p of this.players) {
+      if (p.downed || p.respawnTimer > 0) continue;
+      if (e.team === p.team) continue;
+      const d = dist(e, p);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return { target: best, distance: bestD };
+  }
+
+  update(dt, inputs, viewW, viewH) {
+    if (this.ended) return;
+
+    this.time += dt;
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 26);
+    if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - dt);
+
+    // Track mouse screen coordinates for comic crosshair
+    if (inputs[0]?.hasPointerAim) {
+      this.mouseScreen.active = true;
+      this.mouseScreen.x = inputs[0].pointerX;
+      this.mouseScreen.y = inputs[0].pointerY;
+    } else {
+      this.mouseScreen.active = false;
+    }
+
+    this.players.forEach((p, idx) => {
+      const inp = inputs[idx];
+      p.invuln = Math.max(0, p.invuln - dt);
+      p.slashCooldown = Math.max(0, p.slashCooldown - dt);
+      p.slashTimer = Math.max(0, p.slashTimer - dt);
+      p.shootCooldown = Math.max(0, p.shootCooldown - dt);
+      p.shieldBroken = Math.max(0, p.shieldBroken - dt);
+      p.tripleShotTimer = Math.max(0, p.tripleShotTimer - dt);
+      p.speedBoostTimer = Math.max(0, p.speedBoostTimer - dt);
+
+      if (p.respawnTimer > 0) {
+        p.respawnTimer -= dt;
+        if (p.respawnTimer <= 0) {
+          p.hp = p.maxHp;
+          p.invuln = 1.6;
+          p.shieldEnergy = 100;
+          p.shieldBroken = 0;
+          p.x = p.id === 1 ? 140 : VS_W - 140;
+          p.y = VS_H / 2;
+          this.burstParticles(p.x, p.y, '#7dd3fc', 14);
+        }
+        return;
+      }
+
+      if (p.downed) return;
+
+      // Shield stamina
+      const wantsShield = Boolean(inp.shield) && p.shieldBroken <= 0 && p.shieldEnergy > 2;
+      p.shielding = wantsShield;
+      if (p.shielding) {
+        p.shieldEnergy = Math.max(0, p.shieldEnergy - 44 * dt);
+        if (p.shieldEnergy <= 0) {
+          p.shieldBroken = 1.8;
+          p.shielding = false;
+          this.addPopup(p.x, p.y - 28, 'GUARD BREAK!', '#fca5a5');
+        }
+      } else if (p.shieldBroken <= 0) {
+        p.shieldEnergy = Math.min(100, p.shieldEnergy + 30 * (p.charDef?.shieldRegenMult || 1) * dt);
+      }
+
+      // Dedicated aim rotation keys (Q/E for P1, U/O for P2)
+      const rotInput = (inp.aimRight ? 1 : 0) - (inp.aimLeft ? 1 : 0);
+      if (rotInput !== 0) {
+        inp.hasPointerAim = false;
+        p.aimAngle += rotInput * 3.8 * dt;
+      }
+
+      // Movement — last-key-pressed wins on opposite axes (SOCD) so pressing W always moves UP immediately!
+      let mx = 0;
+      if (inp.left && inp.right) mx = (inp.rightAt || 0) >= (inp.leftAt || 0) ? 1 : -1;
+      else if (inp.right) mx = 1;
+      else if (inp.left) mx = -1;
+
+      let my = 0;
+      if (inp.up && inp.down) my = (inp.downAt || 0) >= (inp.upAt || 0) ? 1 : -1;
+      else if (inp.down) my = 1;
+      else if (inp.up) my = -1;
+      const mag = Math.hypot(mx, my);
+      if (mag > 0) {
+        mx /= mag;
+        my /= mag;
+        const baseSpeed = (p.speedBoostTimer > 0 ? 335 : 262) * (p.charDef?.speedMult || 1);
+        const speed = p.shielding ? baseSpeed * 0.58 : baseSpeed;
+        p.x += mx * speed * dt;
+        p.y += my * speed * dt;
+        p.walk += dt;
+        // Aim automatically follows your facing/movement direction (unless manually rotating with Q/E or U/O)
+        if (rotInput === 0) {
+          inp.hasPointerAim = false;
+          p.aimAngle = Math.atan2(my, mx);
+        }
+      }
+
+      // Optional 360° mouse aim when actively clicking/pointing while stationary
+      if (idx === 0 && inp.hasPointerAim) {
+        const worldAimX = inp.pointerX / this.camera.zoom + this.camera.x;
+        const worldAimY = inp.pointerY / this.camera.zoom + this.camera.y;
+        const adx = worldAimX - p.x;
+        const ady = worldAimY - p.y;
+        if (Math.hypot(adx, ady) > 8) {
+          p.aimAngle = Math.atan2(ady, adx);
+        }
+      }
+
+      p.facing = Math.cos(p.aimAngle) >= 0 ? 1 : -1;
+
+      this._resolveObstacles(p, true);
+
+      if (inp.slash) this.triggerSlash(idx);
+      if (inp.shoot) this.triggerShoot(idx);
+    });
+
+    // Co-Op soft tether & teammate revive
+    if (this.playerMode === 'coop' && this.players.length === 2) {
+      const [p1, p2] = this.players;
+      const d = dist(p1, p2);
+      const maxSpread = 780;
+      if (d > maxSpread && !p1.downed && !p2.downed) {
+        const pull = (d - maxSpread) * 0.5;
+        const nx = (p2.x - p1.x) / d;
+        const ny = (p2.y - p1.y) / d;
+        p1.x += nx * pull;
+        p1.y += ny * pull;
+        p2.x -= nx * pull;
+        p2.y -= ny * pull;
+      }
+
+      for (const [downP, helper] of [[p1, p2], [p2, p1]]) {
+        if (downP.downed && !helper.downed) {
+          if (dist(downP, helper) < 76) {
+            downP.reviveProgress += dt / 2.0;
+            if (downP.reviveProgress >= 1) {
+              downP.downed = false;
+              downP.hp = 3;
+              downP.invuln = 1.6;
+              downP.shieldEnergy = 100;
+              downP.reviveProgress = 0;
+              sfx.revive();
+              this.addPopup(downP.x, downP.y - 30, 'REVIVED!', '#86efac');
+              this.burstParticles(downP.x, downP.y, '#86efac', 18);
+            }
+          } else {
+            downP.reviveProgress = Math.max(0, downP.reviveProgress - dt * 0.4);
+          }
+        }
+      }
+    }
+
+    // VS Mode periodic power-ups & guard respawns
+    if (this.playerMode === 'vs') {
+      this.vsPowerupTimer -= dt;
+      if (this.vsPowerupTimer <= 0 && this.pickups.length < 2) {
+        this.vsPowerupTimer = 7.5;
+        const kinds = ['triple', 'speed', 'heart'];
+        const kind = kinds[Math.floor(Math.random() * kinds.length)];
+        this.pickups.push({
+          x: VS_W / 2 + (Math.random() - 0.5) * 90,
+          y: 160 + Math.random() * (VS_H - 320),
+          r: 17,
+          kind,
+          life: 16,
+        });
+        this.addPopup(VS_W / 2, 110, 'POWER-UP SPAWNED!', '#fde047');
+      }
+
+      for (const team of ['p1', 'p2']) {
+        const aliveCount = this.enemies.filter((e) => e.team === team).length;
+        if (aliveCount < 2) {
+          this.vsGuardRespawn[team] += dt;
+          if (this.vsGuardRespawn[team] > 9.5) {
+            this.vsGuardRespawn[team] = 0;
+            const sx = team === 'p1' ? 240 : VS_W - 240;
+            const sy = Math.random() < 0.5 ? 220 : 480;
+            const kind = team === 'p1'
+              ? (Math.random() < 0.5 ? 'apple' : 'carrot')
+              : (Math.random() < 0.5 ? 'fries' : 'pizza');
+            this._spawnEnemy(sx, sy, kind, team);
+          }
+        }
+      }
+    }
+
+    for (const c of this.crates) {
+      if (c.hitFlash > 0) c.hitFlash = Math.max(0, c.hitFlash - dt);
+    }
+
+    // Enemies AI
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      e.hitFlash = Math.max(0, e.hitFlash - dt);
+
+      if (Math.hypot(e.knockX, e.knockY) > 5) {
+        e.x += e.knockX * dt;
+        e.y += e.knockY * dt;
+        e.knockX *= Math.pow(0.05, dt);
+        e.knockY *= Math.pow(0.05, dt);
+      }
+
+      const { target, distance: dToTarget } = this._findNearestPlayerForEnemy(e);
+      const aggroRange = e.alerted ? 900 : (this.playerMode === 'vs' ? 370 : 470);
+
+      if (target && dToTarget < aggroRange) {
+        const dx = target.x - e.x;
+        const dy = target.y - e.y;
+        const len = dToTarget || 1;
+        e.facing = dx >= 0 ? 1 : -1;
+
+        if (e.charger) {
+          if (e.dashTimer > 0) {
+            e.dashTimer -= dt;
+            e.x += e.dashVx * dt;
+            e.y += e.dashVy * dt;
+            e.walk += dt * 2.2;
+          } else if (e.telegraphTimer > 0) {
+            e.telegraphTimer -= dt;
+            if (e.telegraphTimer <= 0) {
+              e.dashTimer = 0.42;
+              e.dashCooldown = 2.6;
+            }
+          } else {
+            e.x += (dx / len) * e.speed * dt;
+            e.y += (dy / len) * e.speed * dt;
+            e.walk += dt;
+            e.dashCooldown -= dt;
+            if (e.dashCooldown <= 0 && dToTarget < 310) {
+              e.telegraphTimer = 0.5;
+              e.dashVx = (dx / len) * 245;
+              e.dashVy = (dy / len) * 245;
+            }
+          }
+        } else {
+          if (!e.ranged || dToTarget > 235) {
+            e.x += (dx / len) * e.speed * dt;
+            e.y += (dy / len) * e.speed * dt;
+            e.walk += dt;
+          } else if (e.ranged && dToTarget < 140) {
+            e.x -= (dx / len) * (e.speed * 0.6) * dt;
+            e.y -= (dy / len) * (e.speed * 0.6) * dt;
+            e.walk += dt;
+          }
+        }
+
+        if (e.ranged) {
+          const burstSize = this.diff.key === 'easy' ? 2 : 3;
+          if (e.burstLeft > 0) {
+            e.burstDelay -= dt;
+            if (e.burstDelay <= 0) {
+              e.burstLeft -= 1;
+              e.burstDelay = 0.16;
+              const spread = (Math.random() - 0.5) * 0.12;
+              const ang = Math.atan2(dy, dx) + spread;
+              this.projectiles.push({
+                x: e.x,
+                y: e.y,
+                vx: Math.cos(ang) * 335,
+                vy: Math.sin(ang) * 335,
+                r: 7,
+                team: e.team,
+                color: (e.kind === 'apple' || e.kind === 'carrot') ? '#22c55e' : '#facc15',
+                life: 2.0,
+              });
+            }
+          } else {
+            e.shootTimer -= dt;
+            if (e.shootTimer <= 0) {
+              e.shootTimer = this.diff.key === 'easy' ? 2.4 : 2.0;
+              e.burstLeft = burstSize;
+              e.burstDelay = 0;
+            }
+          }
+        }
+
+        if (dToTarget < e.r + target.r - 2) {
+          this._hurtPlayer(target, 1, e.x, e.y);
+        }
+      } else {
+        const patX = e.homeX + Math.sin(this.time + e.homeY * 0.01) * 48;
+        const patY = e.homeY + Math.cos(this.time * 0.8 + e.homeX * 0.01) * 38;
+        const pdx = patX - e.x;
+        const pdy = patY - e.y;
+        const pd = Math.hypot(pdx, pdy);
+        if (pd > 4) {
+          e.x += (pdx / pd) * 34 * dt;
+          e.y += (pdy / pd) * 34 * dt;
+          e.walk += dt * 0.6;
+        }
+      }
+
+      this._resolveObstacles(e);
+    }
+    this.enemies = this.enemies.filter((e) => e.hp > 0);
+
+    // 2-Phase Kingdom Boss (NO MECH!)
+    if (this.boss && this.bossUnlocked && this.boss.alive) {
+      const b = this.boss;
+      b.hitFlash = Math.max(0, b.hitFlash - dt);
+      const { target, distance: d } = this._findNearestPlayerForEnemy({ ...b, team: 'enemies' });
+
+      if (target) {
+        const dx = target.x - b.x;
+        const dy = target.y - b.y;
+        const len = d || 1;
+        b.facing = dx >= 0 ? 1 : -1;
+
+        if (b.enraged) {
+          b.minionCooldown -= dt;
+          if (b.minionCooldown <= 0 && this.enemies.length < 6) {
+            b.minionCooldown = 8.5;
+            this._spawnBossMinions(this.diff.key === 'easy' ? 1 : 2);
+            this.addPopup(b.x, b.y - 46, 'GUARDS!', '#fde047');
+          }
+        }
+
+        if (b.dashTimer > 0) {
+          b.dashTimer -= dt;
+          b.x += b.dashVx * dt;
+          b.y += b.dashVy * dt;
+          b.walk += dt * 2.4;
+          if (b.dashTimer <= 0 && b.dashComboLeft > 0) {
+            b.dashComboLeft -= 1;
+            b.telegraphTimer = 0.3;
+            b.pendingDashVx = (dx / len) * 295;
+            b.pendingDashVy = (dy / len) * 295;
+          }
+        } else if (b.telegraphTimer > 0) {
+          b.telegraphTimer -= dt;
+          if (b.telegraphTimer <= 0) {
+            b.dashTimer = 0.48;
+            b.dashVx = b.pendingDashVx;
+            b.dashVy = b.pendingDashVy;
+            this.addPopup(b.x, b.y - 42, 'CHARGE!', '#fde047');
+          }
+        } else if (d < 760) {
+          const moveSpd = (b.enraged ? 98 : 76) * this.diff.enemySpeedScale;
+          b.x += (dx / len) * moveSpd * dt;
+          b.y += (dy / len) * moveSpd * dt;
+          b.walk += dt;
+
+          b.attackTimer -= dt;
+          if (b.attackTimer <= 0) {
+            b.attackTimer = b.enraged ? 1.3 : 1.7;
+            const roll = Math.random();
+            const shotColor = this.side === 'healthy' ? '#ef4444' : '#22c55e';
+
+            if (b.enraged && roll < 0.4) {
+              const base = Math.atan2(dy, dx);
+              for (let i = 0; i < 8; i++) {
+                const a = base + (i / 8) * Math.PI * 2;
+                this.projectiles.push({
+                  x: b.x,
+                  y: b.y,
+                  vx: Math.cos(a) * 350,
+                  vy: Math.sin(a) * 350,
+                  r: 9,
+                  team: 'enemies',
+                  color: shotColor,
+                  life: 2.3,
+                });
+              }
+              this.addPopup(b.x, b.y - 44, 'ROYAL NOVA!', '#fca5a5');
+            } else if (roll < 0.68) {
+              const base = Math.atan2(dy, dx);
+              const spreads = this.diff.key === 'easy' ? [-0.25, 0, 0.25] : [-0.42, -0.21, 0, 0.21, 0.42];
+              for (const spread of spreads) {
+                this.projectiles.push({
+                  x: b.x,
+                  y: b.y,
+                  vx: Math.cos(base + spread) * 345,
+                  vy: Math.sin(base + spread) * 345,
+                  r: 9,
+                  team: 'enemies',
+                  color: shotColor,
+                  life: 2.2,
+                });
+              }
+            } else {
+              b.telegraphTimer = 0.42;
+              b.pendingDashVx = (dx / len) * (b.enraged ? 300 : 250);
+              b.pendingDashVy = (dy / len) * (b.enraged ? 300 : 250);
+              b.dashComboLeft = b.enraged ? 1 : 0;
+            }
+          }
+        }
+
+        b.x = clamp(b.x, this.bossGateX + 40, this.worldW - 60);
+        b.y = clamp(b.y, 110, this.worldH - 110);
+
+        for (const p of this.players) {
+          if (!p.downed && dist(b, p) < b.r + p.r - 2) {
+            this._hurtPlayer(p, 1, b.x, b.y);
+          }
+        }
+      }
+    }
+
+    // Projectiles
+    for (const pr of this.projectiles) {
+      pr.x += pr.vx * dt;
+      pr.y += pr.vy * dt;
+      pr.life -= dt;
+
+      if (pr.x < 24 || pr.x > this.worldW - 24 || pr.y < 24 || pr.y > this.worldH - 24) {
+        pr.life = 0;
+        continue;
+      }
+
+      for (const ob of this.obstacles) {
+        if (Math.hypot(pr.x - ob.x, pr.y - ob.y) < ob.r + pr.r) {
+          pr.life = 0;
+          this.burstParticles(pr.x, pr.y, pr.color, 4);
+          break;
+        }
+      }
+      if (pr.life <= 0) continue;
+
+      if (pr.team === 'heroes') {
+        for (const c of this.crates) {
+          if (!c.broken && Math.hypot(pr.x - c.x, pr.y - c.y) < c.r + pr.r) {
+            pr.life = 0;
+            this._damageCrate(c, 1);
+            break;
+          }
+        }
+        if (pr.life <= 0) continue;
+      }
+
+      for (const e of this.enemies) {
+        if (e.hp > 0 && e.team !== pr.team && Math.hypot(pr.x - e.x, pr.y - e.y) < e.r + pr.r) {
+          pr.life = 0;
+          this._damageEnemy(e, pr.dmg || 1, pr.vx * 0.25, pr.vy * 0.25);
+          if (pr.explosive) this._bananaBlast(pr.x, pr.y, pr.team, e);
+          break;
+        }
+      }
+      if (pr.life <= 0) continue;
+
+      if (this.boss && pr.team === 'heroes' && this.bossUnlocked && this.boss.alive) {
+        if (Math.hypot(pr.x - this.boss.x, pr.y - this.boss.y) < this.boss.r + pr.r) {
+          pr.life = 0;
+          this._damageBoss(pr.dmg || 2);
+          if (pr.explosive) this._bananaBlast(pr.x, pr.y, pr.team, null);
+          continue;
+        }
+      }
+
+      for (const p of this.players) {
+        if (p.downed || p.respawnTimer > 0 || p.team === pr.team) continue;
+        if (Math.hypot(pr.x - p.x, pr.y - p.y) < p.r + pr.r + (p.shielding ? 14 : 0)) {
+          if (p.shielding && p.shieldBroken <= 0) {
+            pr.team = p.team;
+            pr.ownerPlayer = p;
+            pr.dmg = 3;
+            pr.vx = Math.cos(p.aimAngle) * 520;
+            pr.vy = Math.sin(p.aimAngle) * 520;
+            pr.color = '#38bdf8';
+            pr.coreColor = '#e0f2fe';
+            pr.life = 1.3;
+            p.shieldEnergy = Math.max(0, p.shieldEnergy - 12);
+            sfx.block();
+            this.addPopup(p.x, p.y - 28, 'REFLECT!', '#7dd3fc');
+          } else {
+            pr.life = 0;
+            this._hurtPlayer(p, 1, pr.x, pr.y);
+          }
+          break;
+        }
+      }
+    }
+    this.projectiles = this.projectiles.filter((pr) => pr.life > 0);
+
+    // Pickups
+    for (const pk of this.pickups) {
+      pk.life -= dt;
+      for (const p of this.players) {
+        if (p.downed || p.respawnTimer > 0) continue;
+        if (Math.hypot(pk.x - p.x, pk.y - p.y) < pk.r + p.r + 6) {
+          pk.life = 0;
+          if (pk.kind === 'heart') {
+            const healAmt = this.playerMode === 'vs' ? 2 : 1;
+            if (p.hp < p.maxHp) {
+              p.hp = Math.min(p.maxHp, p.hp + healAmt);
+              this.addPopup(p.x, p.y - 24, `+${healAmt} HEART!`, '#86efac');
+            } else {
+              this.score += 75;
+              this.addPopup(p.x, p.y - 24, '+75 BONUS!', '#fde047');
+            }
+            sfx.heal();
+          } else if (pk.kind === 'triple') {
+            p.tripleShotTimer = 7.5;
+            sfx.powerup();
+            this.addPopup(p.x, p.y - 26, 'TRIPLE SHOT!', '#fde047');
+          } else if (pk.kind === 'speed') {
+            p.speedBoostTimer = 6.5;
+            sfx.powerup();
+            this.addPopup(p.x, p.y - 26, 'SUPER SPEED!', '#38bdf8');
+          }
+          break;
+        }
+      }
+    }
+    this.pickups = this.pickups.filter((pk) => pk.life > 0);
+
+    for (const pt of this.particles) {
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vx *= Math.pow(0.15, dt);
+      pt.vy *= Math.pow(0.15, dt);
+      pt.life -= dt;
+    }
+    this.particles = this.particles.filter((pt) => pt.life > 0);
+
+    for (const pop of this.popups) {
+      pop.y -= 36 * dt;
+      pop.life -= dt;
+    }
+    this.popups = this.popups.filter((pop) => pop.life > 0);
+
+    this._updateCamera(dt, viewW, viewH);
+  }
+
+  // Host exports compact state snapshot (~24Hz) for Online Guest
+  getNetSnapshot() {
+    const pops = this._netPopups.splice(0);
+    const bursts = this._netBursts.splice(0);
+    return {
+      t: Math.round(this.time * 100) / 100,
+      sc: this.score,
+      bt: this.bannerText,
+      btm: Math.round(this.bannerTimer * 10) / 10,
+      bu: this.bossUnlocked,
+      vs: this.vsScores,
+      pl: this.players.map((p) => ({
+        x: Math.round(p.x),
+        y: Math.round(p.y),
+        hp: p.hp,
+        mhp: p.maxHp,
+        f: p.facing,
+        a: Math.round(p.aimAngle * 100) / 100,
+        aw: p.activeWeapon,
+        w: Math.round(p.walk * 100) / 100,
+        iv: Math.round(p.invuln * 100) / 100,
+        st: Math.round(p.slashTimer * 100) / 100,
+        sa: Math.round(p.slashAngle * 100) / 100,
+        sh: p.shielding ? 1 : 0,
+        se: Math.round(p.shieldEnergy),
+        sb: Math.round(p.shieldBroken * 10) / 10,
+        dn: p.downed ? 1 : 0,
+        rp: Math.round(p.reviveProgress * 100) / 100,
+        rt: Math.round(p.respawnTimer * 10) / 10,
+      })),
+      cr: this.crates.map((c) => [c.hp, c.broken ? 1 : 0, c.hitFlash > 0 ? 1 : 0]),
+      en: this.enemies.map((e) => [
+        Math.round(e.x), Math.round(e.y), e.kind, e.team, e.r,
+        e.hp, e.maxHp, e.facing, Math.round(e.walk * 10) / 10,
+        e.telegraphTimer > 0 ? 1 : 0, e.hitFlash > 0 ? 1 : 0,
+      ]),
+      bs: this.boss ? {
+        x: Math.round(this.boss.x),
+        y: Math.round(this.boss.y),
+        hp: this.boss.hp,
+        mhp: this.boss.maxHp,
+        f: this.boss.facing,
+        w: Math.round(this.boss.walk * 10) / 10,
+        hf: this.boss.hitFlash > 0 ? 1 : 0,
+        tg: this.boss.telegraphTimer > 0 ? 1 : 0,
+        er: this.boss.enraged ? 1 : 0,
+        al: this.boss.alive ? 1 : 0,
+      } : null,
+      pr: this.projectiles.map((pr) => [
+        Math.round(pr.x), Math.round(pr.y), pr.r, pr.color, pr.coreColor || '',
+      ]),
+      pk: this.pickups.map((pk) => [Math.round(pk.x), Math.round(pk.y), pk.kind]),
+      pop: pops,
+      br: bursts,
+    };
+  }
+
+  // Online Guest applies Host state snapshot cleanly
+  applyNetSnapshot(s) {
+    if (!s) return;
+    this.time = s.t ?? this.time;
+    this.score = s.sc ?? this.score;
+    this.bannerText = s.bt ?? this.bannerText;
+    this.bannerTimer = s.btm ?? 0;
+    this.bossUnlocked = Boolean(s.bu);
+    if (s.vs) this.vsScores = { ...s.vs };
+
+    if (Array.isArray(s.pl)) {
+      s.pl.forEach((sp, i) => {
+        const p = this.players[i];
+        if (!p) return;
+        p.x = sp.x;
+        p.y = sp.y;
+        p.hp = sp.hp;
+        p.maxHp = sp.mhp;
+        p.facing = sp.f;
+        p.aimAngle = sp.a;
+        p.activeWeapon = sp.aw;
+        p.walk = sp.w;
+        p.invuln = sp.iv;
+        p.slashTimer = sp.st;
+        p.slashAngle = sp.sa;
+        p.shielding = Boolean(sp.sh);
+        p.shieldEnergy = sp.se;
+        p.shieldBroken = sp.sb;
+        p.downed = Boolean(sp.dn);
+        p.reviveProgress = sp.rp;
+        p.respawnTimer = sp.rt;
+      });
+    }
+
+    if (Array.isArray(s.cr)) {
+      s.cr.forEach(([hp, broken, flash], i) => {
+        const c = this.crates[i];
+        if (!c) return;
+        if (!c.broken && broken) sfx.crateBreak();
+        c.hp = hp;
+        c.broken = Boolean(broken);
+        c.hitFlash = flash ? 0.12 : 0;
+      });
+    }
+
+    if (Array.isArray(s.en)) {
+      this.enemies = s.en.map(([x, y, kind, team, r, hp, maxHp, facing, walk, tg, hf]) => ({
+        x, y, kind, team, r, hp, maxHp, facing, walk,
+        telegraphTimer: tg ? 0.2 : 0,
+        hitFlash: hf ? 0.12 : 0,
+      }));
+    }
+
+    if (s.bs && this.boss) {
+      this.boss.x = s.bs.x;
+      this.boss.y = s.bs.y;
+      this.boss.hp = s.bs.hp;
+      this.boss.maxHp = s.bs.mhp;
+      this.boss.facing = s.bs.f;
+      this.boss.walk = s.bs.w;
+      this.boss.hitFlash = s.bs.hf ? 0.12 : 0;
+      this.boss.telegraphTimer = s.bs.tg ? 0.2 : 0;
+      this.boss.enraged = Boolean(s.bs.er);
+      this.boss.alive = Boolean(s.bs.al);
+    }
+
+    if (Array.isArray(s.pr)) {
+      this.projectiles = s.pr.map(([x, y, r, color, coreColor]) => ({
+        x, y, r, color, coreColor: coreColor || null,
+      }));
+    }
+
+    if (Array.isArray(s.pk)) {
+      this.pickups = s.pk.map(([x, y, kind]) => ({ x, y, r: 15, kind }));
+    }
+
+    if (Array.isArray(s.pop)) {
+      for (const [x, y, text, color] of s.pop) {
+        this.popups.push({ x, y, text, color, life: 0.75, maxLife: 0.75 });
+      }
+    }
+
+    if (Array.isArray(s.br)) {
+      for (const [x, y, color, count] of s.br) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const spd = 75 + Math.random() * 170;
+          this.particles.push({
+            x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+            r: 3 + Math.random() * 4, color, life: 0.35 + Math.random() * 0.2,
+          });
+        }
+      }
+    }
+  }
+
+  // Lightweight local visual tick for Online Guest (particles, popups, camera)
+  updateRemoteVisuals(dt, viewW, viewH) {
+    this.time += dt;
+    if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - dt);
+    for (const pt of this.particles) {
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vx *= Math.pow(0.15, dt);
+      pt.vy *= Math.pow(0.15, dt);
+      pt.life -= dt;
+    }
+    this.particles = this.particles.filter((pt) => pt.life > 0);
+    for (const pop of this.popups) {
+      pop.y -= 36 * dt;
+      pop.life -= dt;
+    }
+    this.popups = this.popups.filter((pop) => pop.life > 0);
+    this._updateCamera(dt, viewW, viewH);
+  }
+
+  _updateCamera(dt, viewW, viewH) {
+    if (this.playerMode === 'vs') {
+      const topSafe = 66;
+      const bottomSafe = 44;
+      const availW = Math.max(300, viewW - 20);
+      const availH = Math.max(240, viewH - topSafe - bottomSafe);
+      this.camera.zoom = Math.min(availW / VS_W, availH / VS_H);
+      this.camera.x = -(viewW / this.camera.zoom - VS_W) / 2;
+      this.camera.y = -(viewH / this.camera.zoom - VS_H) / 2 - (topSafe - bottomSafe) / (2 * this.camera.zoom);
+      return;
+    }
+
+    const active = this.players.filter((p) => !p.downed);
+    const focusList = active.length ? active : this.players;
+    let avgX = 0;
+    let avgY = 0;
+    for (const p of focusList) {
+      avgX += p.x;
+      avgY += p.y;
+    }
+    avgX /= focusList.length;
+    avgY /= focusList.length;
+
+    let targetZoom = 1;
+    if (this.playerMode === 'coop' && this.players.length === 2) {
+      const spreadX = Math.abs(this.players[0].x - this.players[1].x) + 320;
+      const spreadY = Math.abs(this.players[0].y - this.players[1].y) + 260;
+      targetZoom = clamp(Math.min(viewW / spreadX, viewH / spreadY, 1), 0.72, 1);
+    }
+    this.camera.zoom += (targetZoom - this.camera.zoom) * Math.min(1, dt * 6);
+
+    const effW = viewW / this.camera.zoom;
+    const effH = viewH / this.camera.zoom;
+    const targetX = clamp(avgX - effW / 2, 0, Math.max(0, this.worldW - effW));
+    const targetY = clamp(avgY - effH / 2, 0, Math.max(0, this.worldH - effH));
+    this.camera.x += (targetX - this.camera.x) * Math.min(1, dt * 8);
+    this.camera.y += (targetY - this.camera.y) * Math.min(1, dt * 8);
+  }
+
+  _findCompassTarget(p) {
+    let best = null;
+    let bestD = Infinity;
+    for (const c of this.crates) {
+      if (c.broken) continue;
+      const d = dist(p, c);
+      if (d < bestD) {
+        bestD = d;
+        best = c;
+      }
+    }
+    if (!best && this.boss && this.bossUnlocked && this.boss.alive) {
+      return this.boss;
+    }
+    return best;
+  }
+
+  _bananaBlast(x, y, team, excludeEnemy) {
+    this.burstParticles(x, y, '#f97316', 14);
+    this.burstParticles(x, y, '#fde047', 10);
+    this.addPopup(x, y - 22, 'BOOM!', '#fde047');
+    for (const e of this.enemies) {
+      if (e !== excludeEnemy && e.hp > 0 && e.team !== team && Math.hypot(e.x - x, e.y - y) < 88) {
+        this._damageEnemy(e, 2, 0, 0);
+      }
+    }
+    if (team === 'heroes') {
+      for (const c of this.crates) {
+        if (!c.broken && Math.hypot(c.x - x, c.y - y) < 88) {
+          this._damageCrate(c, 1);
+        }
+      }
+    }
+  }
+
+  _drawAvatar(ctx, p) {
+    const flipSpin = (p.avatar === 'flippingFries' && p.slashTimer > 0)
+      ? (1 - p.slashTimer / 0.16) * Math.PI * 2 * p.facing
+      : 0;
+
+    drawCharacterAvatar(ctx, p.avatar, p.x, p.y, {
+      scale: 1.08,
+      walk: p.walk,
+      facing: p.facing,
+      time: this.time,
+      flipSpin,
+      crying: p.downed,
+      knockedOut: p.downed,
+      expression: p.downed ? 'shock' : 'cool',
+    });
+
+    if (!p.downed) {
+      drawAimedWeapon(ctx, p.x, p.y, {
+        side: p.side,
+        activeWeapon: p.activeWeapon,
+        aimAngle: p.aimAngle,
+        shielding: p.shielding,
+        slashTimer: p.slashTimer,
+      });
+    }
+  }
+
+  render(ctx, viewW, viewH) {
+    ctx.fillStyle = '#10172b';
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    ctx.save();
+    const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake * 2 : 0;
+    const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake * 2 : 0;
+    ctx.scale(this.camera.zoom, this.camera.zoom);
+    ctx.translate(-Math.round(this.camera.x) + sx, -Math.round(this.camera.y) + sy);
+
+    if (this.playerMode === 'vs') {
+      this._renderVSGround(ctx);
+    } else {
+      this._renderCampaignGround(ctx);
+    }
+
+    for (const ob of this.obstacles) {
+      if (ob.kind === 'fryTower') drawFryTower(ctx, ob.x, ob.y, 1.05);
+      else drawBroccoliTree(ctx, ob.x, ob.y, 1.05);
+    }
+
+    for (const c of this.crates) {
+      if (c.broken) continue;
+      ctx.save();
+      if (c.hitFlash > 0) ctx.globalAlpha = 0.65;
+      drawObjectiveCrate(ctx, c.x, c.y, this.side, this.time + c.id, c.hp / c.maxHp);
+      ctx.restore();
+    }
+
+    for (const pk of this.pickups) {
+      const bob = Math.sin(this.time * 6 + pk.x) * 4;
+      ctx.save();
+      ctx.translate(pk.x, pk.y + bob);
+      if (pk.kind === 'heart') {
+        ctx.fillStyle = '#ef4444';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(-5, -2, 7, 0, Math.PI * 2);
+        ctx.arc(5, -2, 7, 0, Math.PI * 2);
+        ctx.moveTo(-11, 1);
+        ctx.lineTo(0, 13);
+        ctx.lineTo(11, 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = pk.kind === 'triple' ? '#facc15' : '#38bdf8';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, 17, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = INK;
+        ctx.font = '900 12px "Trebuchet MS", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pk.kind === 'triple' ? '3X' : 'SPD', 0, 1);
+      }
+      ctx.restore();
+    }
+
+    for (const e of this.enemies) {
+      ctx.save();
+      if (e.hitFlash > 0) ctx.globalAlpha = 0.55;
+
+      if (e.telegraphTimer > 0) {
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r + 12, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#fde047';
+        ctx.font = '900 22px "Trebuchet MS", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('!', e.x, e.y - 44);
+      }
+
+      if (e.kind === 'pizza') drawPizza(ctx, e.x, e.y, { walk: e.walk, facing: e.facing });
+      else if (e.kind === 'burger') drawBurger(ctx, e.x, e.y, { walk: e.walk, facing: e.facing });
+      else if (e.kind === 'fries') drawFries(ctx, e.x, e.y, { walk: e.walk });
+      else if (e.kind === 'apple') drawApple(ctx, e.x, e.y, { walk: e.walk, facing: e.facing, hasPistol: true });
+      else if (e.kind === 'broccoli') drawBroccoliChar(ctx, e.x, e.y, { walk: e.walk, facing: e.facing });
+      else if (e.kind === 'carrot') drawCarrot(ctx, e.x, e.y, { walk: e.walk, facing: e.facing, hasSword: true });
+
+      if (e.hp < e.maxHp) {
+        ctx.fillStyle = '#1f2937';
+        ctx.fillRect(e.x - 18, e.y - 40, 36, 6);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(e.x - 17, e.y - 39, 34 * (e.hp / e.maxHp), 4);
+      }
+      ctx.restore();
+    }
+
+    if (this.boss && this.boss.alive) {
+      const b = this.boss;
+      ctx.save();
+
+      if (b.enraged) {
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 54 + Math.sin(this.time * 10) * 5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (b.telegraphTimer > 0) {
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 64, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      if (b.hitFlash > 0) ctx.globalAlpha = 0.55;
+      if (this.side === 'healthy') {
+        drawSodaKing(ctx, b.x, b.y, { scale: 1.48, walk: b.walk, expression: 'angry', facing: b.facing });
+      } else {
+        drawCarrot(ctx, b.x, b.y, { scale: 1.48, isKing: true, walk: b.walk, facing: b.facing, hasSword: true, expression: 'shout' });
+      }
+
+      ctx.fillStyle = '#1b1f2a';
+      drawRoundedRect(ctx, b.x - 70, b.y - 90, 140, 16, 6);
+      ctx.fill();
+      ctx.fillStyle = b.enraged ? '#ef4444' : '#ffd84d';
+      drawRoundedRect(ctx, b.x - 67, b.y - 87, 134 * Math.max(0, b.hp / b.maxHp), 10, 4);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Players
+    for (const p of this.players) {
+      if (p.respawnTimer > 0) continue;
+
+      // Visible directional aim sight reticle!
+      if (!p.downed) {
+        const sightColor = p.id === 1 ? '#86efac' : '#7dd3fc';
+        drawAimSight(ctx, p.x, p.y, p.aimAngle, sightColor);
+      }
+
+      ctx.save();
+      if (p.downed) {
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 44, 0, Math.PI * 2);
+        ctx.stroke();
+        if (p.reviveProgress > 0) {
+          ctx.strokeStyle = '#4ade80';
+          ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 44, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.reviveProgress);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 0.65;
+      } else if (p.invuln > 0 && Math.floor(this.time * 16) % 2 === 0) {
+        ctx.globalAlpha = 0.45;
+      }
+
+      this._drawAvatar(ctx, p);
+      ctx.restore();
+
+      if (this.players.length > 1) {
+        ctx.save();
+        ctx.fillStyle = p.id === 1 ? '#22c55e' : '#38bdf8';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.4;
+        drawRoundedRect(ctx, p.x - 16, p.y - 60, 32, 18, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = INK;
+        ctx.font = '900 11px "Trebuchet MS", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`P${p.id}`, p.x, p.y - 50.5);
+        ctx.restore();
+      }
+
+      if (p.downed) {
+        ctx.save();
+        ctx.fillStyle = '#fef08a';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3;
+        ctx.font = '900 13px "Trebuchet MS", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeText('REVIVE ME!', p.x, p.y + 48);
+        ctx.fillText('REVIVE ME!', p.x, p.y + 48);
+        ctx.restore();
+        continue;
+      }
+
+      if (p.shieldEnergy < 99 || p.shieldBroken > 0) {
+        ctx.save();
+        ctx.fillStyle = '#1b1f2a';
+        ctx.fillRect(p.x - 20, p.y + 39, 40, 6);
+        ctx.fillStyle = p.shieldBroken > 0 ? '#ef4444' : '#38bdf8';
+        ctx.fillRect(p.x - 19, p.y + 40, 38 * (p.shieldEnergy / 100), 4);
+        ctx.restore();
+      }
+
+      if (p.slashTimer > 0) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.slashAngle);
+        ctx.strokeStyle = p.side === 'healthy' ? '#fb923c' : '#facc15';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 0, 56, -0.95, 0.95);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (this.playerMode !== 'vs') {
+        const target = this._findCompassTarget(p);
+        if (target) {
+          const a = Math.atan2(target.y - p.y, target.x - p.x);
+          const ax = p.x + Math.cos(a) * 52;
+          const ay = p.y + Math.sin(a) * 52;
+          ctx.save();
+          ctx.translate(ax, ay);
+          ctx.rotate(a);
+          ctx.fillStyle = '#ffd84d';
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(10, 0);
+          ctx.lineTo(-6, -6);
+          ctx.lineTo(-3.5, 0);
+          ctx.lineTo(-6, 6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
+    for (const pr of this.projectiles) {
+      ctx.fillStyle = pr.color;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (pr.coreColor) {
+        ctx.fillStyle = pr.coreColor;
+        ctx.beginPath();
+        ctx.arc(pr.x, pr.y, pr.r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    for (const pt of this.particles) {
+      ctx.fillStyle = pt.color;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.font = '900 18px "Trebuchet MS", sans-serif';
+    ctx.textAlign = 'center';
+    for (const pop of this.popups) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 4;
+      ctx.strokeText(pop.text, pop.x, pop.y);
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, pop.x, pop.y);
+      ctx.restore();
+    }
+
+    ctx.restore();
+
+    // Screen-space mouse aim crosshair
+    if (this.mouseScreen.active && !this.ended) {
+      drawCrosshair(ctx, this.mouseScreen.x, this.mouseScreen.y, '#ffd84d');
+    }
+
+    // Screen-space announcement banner
+    if (this.bannerTimer > 0) {
+      ctx.save();
+      const isNarrow = viewW < 640;
+      const bw = Math.min(viewW - 28, 600);
+      const bx = (viewW - bw) / 2;
+      const by = isNarrow ? 116 : 76;
+      const bh = isNarrow ? 40 : 46;
+      ctx.fillStyle = '#ffd84d';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.5;
+      drawRoundedRect(ctx, bx, by, bw, bh, 14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${isNarrow ? 13 : 16}px "Trebuchet MS", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(this.bannerText, viewW / 2, by + bh / 2);
+      ctx.restore();
+    }
+  }
+
+  _renderCampaignGround(ctx) {
+    const isHealthy = this.side === 'healthy';
+    ctx.fillStyle = isHealthy ? '#d97706' : '#4ade80';
+    ctx.fillRect(0, 0, this.worldW, this.worldH);
+
+    ctx.fillStyle = isHealthy ? '#b45309' : '#22c55e';
+    for (let gx = 0; gx < this.worldW; gx += 120) {
+      for (let gy = 0; gy < this.worldH; gy += 120) {
+        if (((gx + gy) / 120) % 2 === 0) {
+          ctx.globalAlpha = 0.16;
+          ctx.fillRect(gx, gy, 120, 120);
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = isHealthy ? '#92400e' : '#fef3c7';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.fillRect(0, this.worldH / 2 - 72, this.worldW, 144);
+    ctx.beginPath();
+    ctx.moveTo(0, this.worldH / 2 - 72);
+    ctx.lineTo(this.worldW, this.worldH / 2 - 72);
+    ctx.moveTo(0, this.worldH / 2 + 72);
+    ctx.lineTo(this.worldW, this.worldH / 2 + 72);
+    ctx.stroke();
+
+    // Throne Yard Arena
+    ctx.fillStyle = isHealthy ? '#7f1d1d' : '#166534';
+    ctx.fillRect(this.bossGateX, 40, this.worldW - this.bossGateX - 40, this.worldH - 80);
+    ctx.strokeStyle = '#ffd84d';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(this.bossGateX, 40, this.worldW - this.bossGateX - 40, this.worldH - 80);
+
+    if (!this.bossUnlocked) {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.72)';
+      ctx.fillRect(this.bossGateX - 4, 40, 16, this.worldH - 80);
+      ctx.fillStyle = '#fffdf5';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      drawRoundedRect(ctx, this.bossGateX - 105, this.worldH / 2 - 28, 210, 56, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK;
+      ctx.font = '900 13.5px "Trebuchet MS", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        isHealthy ? `SMASH ALL ${this.crates.length} WEAPONS` : `CAPTURE ALL ${this.crates.length} SUPPLIES`,
+        this.bossGateX,
+        this.worldH / 2 - 8
+      );
+      ctx.fillText('TO UNLOCK BOSS GATE!', this.bossGateX, this.worldH / 2 + 12);
+    }
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(20, 20, this.worldW - 40, this.worldH - 40);
+  }
+
+  _renderVSGround(ctx) {
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(0, 0, VS_W / 2, VS_H);
+    ctx.fillStyle = '#ea580c';
+    ctx.fillRect(VS_W / 2, 0, VS_W / 2, VS_H);
+
+    for (let gx = 0; gx < VS_W; gx += 100) {
+      for (let gy = 0; gy < VS_H; gy += 100) {
+        if (((gx + gy) / 100) % 2 === 0) {
+          ctx.fillStyle = gx < VS_W / 2 ? '#22c55e' : '#c2410c';
+          ctx.globalAlpha = 0.2;
+          ctx.fillRect(gx, gy, 100, 100);
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.strokeStyle = '#ffd84d';
+    ctx.lineWidth = 6;
+    ctx.setLineDash([16, 12]);
+    ctx.beginPath();
+    ctx.moveTo(VS_W / 2, 20);
+    ctx.lineTo(VS_W / 2, VS_H - 20);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = 'rgba(255, 216, 77, 0.28)';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(VS_W / 2, VS_H / 2, 54, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(27, 31, 42, 0.28)';
+    ctx.font = '900 28px "Trebuchet MS", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('HEALTHY SIDE', VS_W * 0.25, 62);
+    ctx.fillText('JUNK SIDE', VS_W * 0.75, 62);
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(20, 20, VS_W - 40, VS_H - 40);
+  }
+}

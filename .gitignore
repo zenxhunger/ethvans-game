@@ -1,0 +1,6 @@
+.DS_Store
+PXL_*.jpg
+*.JPG
+*.heic
+*.HEIC
+__pycache__/

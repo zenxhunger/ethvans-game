@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Junk Food VS Healthy Stuff — Foodland</title>
+  <link rel="stylesheet" href="styles.css?v=2" />
+</head>
+<body>
+  <main id="app" class="app-shell">
+    <!-- Full-bleed comic game canvas -->
+    <canvas id="gameCanvas" class="game-canvas" tabindex="0" aria-label="Junk Food VS Healthy Stuff game canvas"></canvas>
+
+    <!-- Top utility bar -->
+    <header class="top-bar" aria-label="Game controls">
+      <div class="hud-left" id="hudStatus" hidden>
+        <div class="hud-pill hud-hearts" id="hudHearts" aria-label="Player 1 health"></div>
+        <div class="hud-pill hud-hearts hud-hearts--p2" id="hudHeartsP2" hidden aria-label="Player 2 health"></div>
+        <div class="hud-pill hud-objective" id="hudObjective"></div>
+        <div class="hud-pill hud-score" id="hudScore">Score: 0</div>
+      </div>
+      <div class="hud-right">
+        <button type="button" id="btnSound" class="comic-btn comic-btn--small" aria-label="Toggle sound">Sound: ON</button>
+        <button type="button" id="btnHelp" class="comic-btn comic-btn--small" command="show-modal" commandfor="helpDialog">How to Play</button>
+        <button type="button" id="btnMenu" class="comic-btn comic-btn--small" hidden>Menu</button>
+      </div>
+    </header>
+
+    <!-- Title & Side Selection Overlay -->
+    <section id="titleOverlay" class="overlay overlay--title" aria-label="Choose game mode, difficulty, and side">
+      <div class="title-card">
+        <p class="title-badge">PLANET FOODLAND • BY ETHAN (NO. 1)</p>
+        <h1 class="game-title">
+          <span class="title-junk">JUNK FOOD</span>
+          <span class="title-vs">VS</span>
+          <span class="title-healthy">HEALTHY STUFF</span>
+        </h1>
+
+        <!-- Mode + Difficulty Selectors + Closet Button -->
+        <div class="selector-row">
+          <div class="mode-switcher" role="group" aria-label="Player mode">
+            <button type="button" class="mode-pill is-selected" data-mode="1p">1 Player</button>
+            <button type="button" class="mode-pill" data-mode="coop">2P Co-Op</button>
+            <button type="button" class="mode-pill" data-mode="vs">2P VS Battle</button>
+          </div>
+
+          <div class="difficulty-switcher" id="difficultySwitcher" role="group" aria-label="Difficulty level">
+            <button type="button" class="diff-pill" data-diff="easy">Easy (6)</button>
+            <button type="button" class="diff-pill is-selected" data-diff="medium">Medium (15)</button>
+            <button type="button" class="diff-pill" data-diff="hard">Hard (22)</button>
+          </div>
+
+          <button type="button" id="btnHomeCloset" class="comic-btn comic-btn--small comic-btn--closet" command="show-modal" commandfor="closetDialog">Closet</button>
+          <button type="button" id="btnOnlineRoom" class="comic-btn comic-btn--small comic-btn--online" command="show-modal" commandfor="onlineDialog">Online Room</button>
+        </div>
+
+        <p class="online-banner" id="onlineBanner" hidden></p>
+
+        <p class="title-tagline" id="modeTagline">Pick your side &amp; difficulty on planet Foodland — aim your weapons and jump into battle!</p>
+
+        <!-- Side Picker (shown for 1P and 2P Co-Op) -->
+        <div class="side-grid" id="sideGrid">
+          <button type="button" id="pickHealthy" class="side-card side-card--healthy">
+            <span class="side-card__tag" id="healthyTag">MEDIUM • 15 CRATES</span>
+            <strong class="side-card__name">Healthy Side</strong>
+            <span class="side-card__desc" id="healthyDesc">Play as Agent Carrot! Smash 15 Junk weapon crates and defeat the Soda Can King.</span>
+            <span class="side-card__gear">Gear: Carrot Sword • Spinach Pistol • Egg Shield</span>
+          </button>
+
+          <button type="button" id="pickJunk" class="side-card side-card--junk">
+            <span class="side-card__tag" id="junkTag">MEDIUM • 15 CRATES</span>
+            <strong class="side-card__name">Junk Food Side</strong>
+            <span class="side-card__desc" id="junkDesc">Follow the Soda Can King! Raid the Healthy Kingdom, seize 15 supply crates, and defeat the Carrot King.</span>
+            <span class="side-card__gear">Gear: French Fry Sword • Hot Dog Gun • Chicken Nugget Shield</span>
+          </button>
+        </div>
+
+        <!-- 2P VS Launch Card (shown when 2P VS Battle is selected) -->
+        <div class="vs-panel" id="vsPanel" hidden>
+          <div class="vs-matchup">
+            <div class="vs-fighter vs-fighter--p1">
+              <span class="vs-label">PLAYER 1 • HEALTHY</span>
+              <strong id="vsP1Name">Agent Carrot</strong>
+              <small>WASD • Q/E Aim • F Slash • G Shoot • H Shield</small>
+            </div>
+            <div class="vs-bolt">VS</div>
+            <div class="vs-fighter vs-fighter--p2">
+              <span class="vs-label">PLAYER 2 • JUNK</span>
+              <strong id="vsP2Name">Captain Pizza</strong>
+              <small>Arrows • U/O Aim • J Slash • K Shoot • L Shield</small>
+            </div>
+          </div>
+          <button type="button" id="btnStartVS" class="comic-btn comic-btn--primary vs-start-btn">Start 2-Player Foodland Showdown! ▸</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Cutscene Controls Overlay -->
+    <section id="cutsceneOverlay" class="cutscene-bar" hidden aria-label="Cutscene controls">
+      <div class="cutscene-progress" id="cutsceneProgress">Panel 1 / 5</div>
+      <div class="cutscene-actions">
+        <button type="button" id="btnCutscenePause" class="comic-btn comic-btn--muted">Pause</button>
+        <button type="button" id="btnCutsceneSkip" class="comic-btn comic-btn--muted">Skip</button>
+        <button type="button" id="btnCutsceneNext" class="comic-btn comic-btn--primary">Next ▸</button>
+      </div>
+    </section>
+
+    <!-- Bottom HUD hint bar (desktop) -->
+    <footer id="controlsBar" class="controls-bar" hidden>
+      <span id="controlsHint">Move: WASD / Arrows • Aim: Mouse or Q/E • Sword: Left Click / Space • Gun: Right Click / G • Shield: Shift / H</span>
+    </footer>
+
+    <!-- Touch controls (shown on touch devices or narrow screens during 1P gameplay) -->
+    <section id="touchControls" class="touch-controls" hidden aria-label="Touch controls">
+      <div class="dpad" aria-label="Movement pad">
+        <button type="button" class="dpad-btn dpad-up" data-dir="up" aria-label="Move up">▲</button>
+        <button type="button" class="dpad-btn dpad-left" data-dir="left" aria-label="Move left">◀</button>
+        <button type="button" class="dpad-btn dpad-down" data-dir="down" aria-label="Move down">▼</button>
+        <button type="button" class="dpad-btn dpad-right" data-dir="right" aria-label="Move right">▶</button>
+      </div>
+      <div class="action-pad" aria-label="Action buttons">
+        <button type="button" class="action-btn action-btn--shield" id="touchShield">Shield</button>
+        <button type="button" class="action-btn action-btn--shoot" id="touchShoot">Shoot</button>
+        <button type="button" class="action-btn action-btn--slash" id="touchSlash">Slash</button>
+      </div>
+    </section>
+
+    <!-- Mission Complete / Game Over Overlay -->
+    <section id="endOverlay" class="overlay overlay--end" hidden aria-label="Mission result">
+      <div class="end-card">
+        <p class="title-badge" id="endBadge">MISSION COMPLETE</p>
+        <h2 class="end-title" id="endTitle">Foodland Saved!</h2>
+        <p class="end-summary" id="endSummary"></p>
+        <div class="end-stats" id="endStats"></div>
+        <div class="end-actions">
+          <button type="button" id="btnPlayAgain" class="comic-btn comic-btn--primary">Play Again</button>
+          <button type="button" id="btnSwitchSide" class="comic-btn comic-btn--secondary">Play the Other Side</button>
+          <button type="button" id="btnBackTitle" class="comic-btn comic-btn--muted">Back to Foodland</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Native modal dialog for How to Play -->
+  <dialog id="helpDialog" class="comic-dialog" closedby="any" aria-labelledby="helpDialogTitle">
+    <h1 id="helpDialogTitle" class="dialog-title">How to Play</h1>
+    <div class="dialog-body">
+      <p><strong>Welcome to Foodland!</strong> Aim your weapons 360° and choose <strong>Easy (6 crates)</strong>, <strong>Medium (15 crates)</strong>, or <strong>Hard (22 crates)</strong>!</p>
+      <ul class="help-list">
+        <li><strong>Aim Weapons:</strong> Move your <strong>Mouse</strong> to aim 360° (with live crosshair!), or aim in 8 directions as you move, or rotate aim freely with <code>Q</code>/<code>E</code> (P1) and <code>U</code>/<code>O</code> (P2)!</li>
+        <li><strong>Player 1:</strong> Move <code>W A S D</code> • Sword <code>F</code> / <code>Space</code> / <code>Left Click</code> • Gun <code>G</code> / <code>Right Click</code> • Shield <code>H</code> / <code>Left Shift</code></li>
+        <li><strong>Player 2:</strong> Move <code>Arrow Keys</code> • Sword <code>J</code> / <code>/</code> • Gun <code>K</code> / <code>.</code> • Shield <code>L</code> / <code>Right Shift</code></li>
+        <li><strong>Healthy Weapons:</strong> Carrot Sword, Spinach Pistol &amp; Egg Shield.</li>
+        <li><strong>Junk Weapons:</strong> French Fry Sword, Hot Dog Gun &amp; Chicken Nugget Shield!</li>
+        <li><strong>Difficulties:</strong> <strong>Easy</strong> = 6 crates &amp; lower enemy HP • <strong>Medium</strong> = 15 crates &amp; normal enemy HP • <strong>Hard</strong> = 22 crates &amp; high enemy HP!</li>
+      </ul>
+      <p class="help-tip">Tip: Hold Shield right as enemy shots arrive to reflect them straight back at enemies and Boss Kings!</p>
+    </div>
+    <form method="dialog" class="dialog-actions">
+      <button type="submit" value="close" class="comic-btn comic-btn--primary" autofocus>Got It!</button>
+    </form>
+  </dialog>
+
+  <!-- Native modal dialog for Character Closet -->
+  <dialog id="closetDialog" class="comic-dialog comic-dialog--wide" closedby="any" aria-labelledby="closetDialogTitle">
+    <div class="closet-header">
+      <h1 id="closetDialogTitle" class="dialog-title">Foodland Closet</h1>
+      <div class="closet-player-tabs" role="group" aria-label="Select player to customize">
+        <button type="button" class="mode-pill is-selected" data-closet-player="1">Player 1</button>
+        <button type="button" class="mode-pill" data-closet-player="2">Player 2</button>
+      </div>
+    </div>
+    <p class="closet-subtitle" id="closetSubtitle">Pick your favorite hero for each side — every character has a special power!</p>
+
+    <div class="closet-columns">
+      <section class="closet-section closet-section--healthy" aria-label="Healthy Side characters">
+        <h2 class="closet-section-title">Healthy Side</h2>
+        <div class="closet-grid" id="closetHealthyGrid"></div>
+      </section>
+
+      <section class="closet-section closet-section--junk" aria-label="Junk Food Side characters">
+        <h2 class="closet-section-title">Junk Food Side</h2>
+        <div class="closet-grid" id="closetJunkGrid"></div>
+      </section>
+    </div>
+
+    <form method="dialog" class="dialog-actions">
+      <button type="submit" value="close" class="comic-btn comic-btn--primary" autofocus>Ready to Battle!</button>
+    </form>
+  </dialog>
+
+  <!-- Native modal dialog for Online Room-Code Multiplayer -->
+  <dialog id="onlineDialog" class="comic-dialog" closedby="any" aria-labelledby="onlineDialogTitle">
+    <h1 id="onlineDialogTitle" class="dialog-title">Online Multiplayer Room</h1>
+    <div class="dialog-body">
+      <p class="online-intro">Play <strong>2P Co-Op</strong> or <strong>2P VS Battle</strong> with a friend on another computer, tablet, or phone!</p>
+
+      <div class="online-status-box" id="onlineStatusBox">
+        <span class="online-dot" id="onlineDot"></span>
+        <span id="onlineStatusText">Not connected to an online room.</span>
+      </div>
+
+      <div class="online-share-box" id="onlineShareBox" hidden>
+        <div class="online-code-row">
+          <span class="online-code-label">Room Code:</span>
+          <strong class="online-code-value" id="onlineCodeValue">FOOD-0000</strong>
+          <button type="button" id="btnCopyRoomLink" class="comic-btn comic-btn--small comic-btn--secondary">Copy Invite Link</button>
+        </div>
+      </div>
+
+      <div class="online-controls">
+        <button type="button" id="btnHostRoom" class="comic-btn comic-btn--primary">Create Online Room (Host P1)</button>
+
+        <div class="online-join-row">
+          <input type="text" id="joinCodeInput" class="comic-input" placeholder="Enter code (e.g. FOOD-4821)" maxlength="12" aria-label="Room code" />
+          <button type="button" id="btnJoinRoom" class="comic-btn comic-btn--secondary">Join (P2)</button>
+        </div>
+
+        <button type="button" id="btnLeaveRoom" class="comic-btn comic-btn--muted" hidden>Disconnect Room</button>
+      </div>
+    </div>
+    <form method="dialog" class="dialog-actions">
+      <button type="submit" value="close" class="comic-btn comic-btn--primary" autofocus>Done</button>
+    </form>
+  </dialog>
+
+  <script type="module" src="src/main.js?v=2"></script>
+</body>
+</html>
