@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Ethvan's Game — browser games built by Ethan &amp; Evan with AI.">
+  <title>Ethvan's Game</title>
+  <style>
+    :root {
+      --bg-light: #f6f4ef;
+      --bg-dark: #0e1318;
+      --surface-light: #ffffff;
+      --surface-dark: #161e26;
+      --border-light: #e2ddd3;
+      --border-dark: #273440;
+      --text-light: #182026;
+      --text-dark: #eef2f6;
+      --muted-light: #5c6873;
+      --muted-dark: #97a6b4;
+      --accent-light: #1a6b5c;
+      --accent-dark: #74e0c0;
+      --accent-text-light: #ffffff;
+      --accent-text-dark: #07221c;
+      --pill-bg-light: #ece7dc;
+      --pill-bg-dark: #222e3a;
+
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --accent: var(--accent-light);
+      --accent-text: var(--accent-text-light);
+      --pill-bg: var(--pill-bg-light);
+
+      color-scheme: light dark;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --surface: var(--surface-dark);
+        --border: var(--border-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --accent: var(--accent-dark);
+        --accent-text: var(--accent-text-dark);
+        --pill-bg: var(--pill-bg-dark);
+      }
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --accent: light-dark(var(--accent-light), var(--accent-dark));
+        --accent-text: light-dark(var(--accent-text-light), var(--accent-text-dark));
+        --pill-bg: light-dark(var(--pill-bg-light), var(--pill-bg-dark));
+      }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.55;
+      display: flex;
+      flex-direction: column;
+    }
+
+    main {
+      width: min(100% - 2rem, 64rem);
+      margin-inline: auto;
+      padding-block: clamp(2rem, 4dvh, 4rem) 3rem;
+      flex: 1;
+    }
+
+    .hero {
+      max-width: 44rem;
+      margin-bottom: clamp(2rem, 4dvh, 3rem);
+    }
+
+    .eyebrow {
+      font-size: 0.8125rem;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin: 0 0 0.625rem;
+    }
+
+    h1 {
+      font-size: clamp(1.875rem, 1.3rem + 2.4vw, 3rem);
+      line-height: 1.12;
+      letter-spacing: -0.025em;
+      margin: 0 0 0.875rem;
+    }
+
+    .hero p {
+      margin: 0;
+      font-size: clamp(1rem, 0.94rem + 0.35vw, 1.125rem);
+      color: var(--muted);
+    }
+
+    .games {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+      gap: 1.5rem;
+    }
+
+    .card {
+      position: relative;
+      container-type: inline-size;
+      display: grid;
+      grid-template-rows: auto auto 1fr auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 1rem;
+      overflow: hidden;
+      transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    @supports (grid-template-rows: subgrid) {
+      @media (min-width: 48rem) {
+        .card {
+          grid-row: span 4;
+          grid-template-rows: subgrid;
+          row-gap: 0;
+        }
+      }
+    }
+
+    .card:has(a.card-link:hover) {
+      transform: translateY(-2px);
+      border-color: var(--accent);
+      box-shadow: 0 12px 30px -16px rgba(0, 0, 0, 0.35);
+    }
+
+    .card:has(a.card-link:focus-visible) {
+      outline: 3px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    .card > svg {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card > header {
+      padding: 1.25rem 1.375rem 0.5rem;
+    }
+
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-bottom: 0.65rem;
+    }
+
+    .pill {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      background: var(--pill-bg);
+      color: var(--muted);
+    }
+
+    .card h2 {
+      font-size: clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem);
+      line-height: 1.25;
+      margin: 0;
+    }
+
+    .card a.card-link {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .card a.card-link:focus-visible {
+      outline: none;
+    }
+
+    .card a.card-link::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+
+    .card > .content {
+      padding: 0.25rem 1.375rem 1rem;
+      color: var(--muted);
+      font-size: 0.9375rem;
+    }
+
+    .card > .content p {
+      margin: 0 0 0.75rem;
+    }
+
+    .card > .content ul {
+      margin: 0;
+      padding-left: 1.1rem;
+      display: grid;
+      gap: 0.3rem;
+      font-size: 0.875rem;
+    }
+
+    .card > footer {
+      padding: 0.875rem 1.375rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .card:has(a.card-link) a:not(.card-link),
+    .card:has(a.card-link) button {
+      position: relative;
+      z-index: 1;
+    }
+
+    .cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      padding: 0.5rem 0.95rem;
+      border-radius: 0.6rem;
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+
+    .source-link {
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--muted);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .source-link:hover {
+      color: var(--text);
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    @container (max-width: 24rem) {
+      .card > header,
+      .card > .content,
+      .card > footer {
+        padding-inline: 1rem;
+      }
+    }
+
+    .site-footer {
+      width: min(100% - 2rem, 64rem);
+      margin-inline: auto;
+      padding: 1.25rem 0 2rem;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.75rem;
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+
+    .site-footer a {
+      color: inherit;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="hero">
+      <p class="eyebrow">Ethan &amp; Evan · AI Game Lab</p>
+      <h1>Ethvan's Game</h1>
+      <p>Two browser games built with AI — from recreating a classic space impostor game in September to turning three pages of hand-drawn comics into an original multiplayer world in November.</p>
+    </header>
+
+    <section class="games" aria-label="Games">
+      <article class="card">
+        <svg viewBox="0 0 640 360" role="img" aria-label="Foodland ringed planet with Carrot hero and Soda Can King">
+          <defs>
+            <linearGradient id="food-sky" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#19335c"/>
+              <stop offset="100%" stop-color="#2c5364"/>
+            </linearGradient>
+          </defs>
+          <rect width="640" height="360" fill="url(#food-sky)"/>
+          <circle cx="96" cy="68" r="2.5" fill="#fff6c7"/>
+          <circle cx="536" cy="54" r="3" fill="#fff6c7"/>
+          <circle cx="480" cy="295" r="2" fill="#fff6c7"/>
+          <circle cx="155" cy="285" r="2.5" fill="#fff6c7"/>
+          <ellipse cx="320" cy="186" rx="196" ry="52" fill="none" stroke="#ffd166" stroke-width="14" opacity="0.85" transform="rotate(-14 320 186)"/>
+          <circle cx="320" cy="184" r="96" fill="#43b581" stroke="#101820" stroke-width="5"/>
+          <path d="M320 88 A96 96 0 0 1 320 280 Z" fill="#e76f51" stroke="#101820" stroke-width="5"/>
+          <path d="M135 224 Q320 264 504 146" fill="none" stroke="#ffd166" stroke-width="14" stroke-linecap="round"/>
+          <!-- Healthy Carrot -->
+          <polygon points="244,154 274,154 259,218" fill="#f77f00" stroke="#101820" stroke-width="4" stroke-linejoin="round"/>
+          <rect x="246" y="164" width="26" height="9" rx="3" fill="#101820"/>
+          <path d="M259 154 L249 137 M259 154 L259 134 M259 154 L269 137" stroke="#2d936c" stroke-width="5" stroke-linecap="round"/>
+          <!-- Junk Soda King -->
+          <rect x="356" y="152" width="42" height="58" rx="8" fill="#d62828" stroke="#101820" stroke-width="4"/>
+          <polygon points="362,152 368,136 377,146 386,136 392,152" fill="#ffd166" stroke="#101820" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M365 184 Q377 192 389 184" fill="none" stroke="#101820" stroke-width="4" stroke-linecap="round"/>
+          <text x="320" y="330" text-anchor="middle" fill="#fff6e0" font-family="system-ui, sans-serif" font-weight="800" font-size="22" letter-spacing="2">FOODLAND</text>
+        </svg>
+        <header>
+          <div class="meta">
+            <span class="pill">Nov 2026</span>
+            <span class="pill">Gemini</span>
+            <span class="pill">1–4P Local &amp; Online</span>
+          </div>
+          <h2><a class="card-link" href="./foodland/">Junk Food VS Healthy Stuff</a></h2>
+        </header>
+        <div class="content">
+          <p>Original comic-book action game born from 3 hand-drawn sketchbook pages, directed by Ethan across 34 turns of live playtesting.</p>
+          <ul>
+            <li>3-Day Story Campaign (1P &amp; 2–4P Co-Op) + 2–4P Team VS</li>
+            <li>Custom online room codes, Closet heroes &amp; 10-item Shop</li>
+            <li>Cross-device cloud accounts · 10,773 lines of zero-dependency JS</li>
+          </ul>
+        </div>
+        <footer>
+          <span class="cta">Play Foodland →</span>
+          <a class="source-link" href="https://github.com/zenxhunger/ethvans-game/tree/main/foodland">Source<span class="sr-only"> for Foodland</span></a>
+        </footer>
+      </article>
+
+      <article class="card">
+        <svg viewBox="0 0 640 360" role="img" aria-label="Orbit space station floor plan with colorful crewmates">
+          <rect width="640" height="360" fill="#0c131c"/>
+          <rect x="64" y="48" width="512" height="254" rx="22" fill="#172530" stroke="#3a4c59" stroke-width="4"/>
+          <rect x="92" y="72" width="136" height="82" rx="10" fill="#1b323c" stroke="#4c6069" stroke-width="2"/>
+          <rect x="412" y="72" width="136" height="82" rx="10" fill="#30313a" stroke="#4c6069" stroke-width="2"/>
+          <rect x="92" y="198" width="136" height="82" rx="10" fill="#1b3537" stroke="#4c6069" stroke-width="2"/>
+          <rect x="412" y="198" width="136" height="82" rx="10" fill="#313037" stroke="#4c6069" stroke-width="2"/>
+          <circle cx="320" cy="175" r="48" fill="none" stroke="#4a6066" stroke-width="2" stroke-dasharray="6 8"/>
+          <rect x="296" y="157" width="48" height="36" rx="10" fill="#43555e" stroke="#71838a" stroke-width="2"/>
+          <ellipse cx="320" cy="172" rx="14" ry="8" fill="#e47d70"/>
+          <!-- Crewmates -->
+          <g transform="translate(178,175)">
+            <rect x="-12" y="-18" width="24" height="32" rx="9" fill="#fb887c"/>
+            <rect x="-5" y="-12" width="18" height="10" rx="4" fill="#b9e4ed"/>
+          </g>
+          <g transform="translate(462,175)">
+            <rect x="-12" y="-18" width="24" height="32" rx="9" fill="#78c9f6"/>
+            <rect x="-13" y="-12" width="18" height="10" rx="4" fill="#b9e4ed"/>
+          </g>
+          <g transform="translate(320,98)">
+            <rect x="-12" y="-18" width="24" height="32" rx="9" fill="#c0a0f7"/>
+            <rect x="-5" y="-12" width="18" height="10" rx="4" fill="#b9e4ed"/>
+          </g>
+          <text x="320" y="334" text-anchor="middle" fill="#a2b3ba" font-family="system-ui, sans-serif" font-weight="700" font-size="20" letter-spacing="6">ORBIT</text>
+        </svg>
+        <header>
+          <div class="meta">
+            <span class="pill">Sep 2026</span>
+            <span class="pill">GPT-6 / Codex</span>
+            <span class="pill">2–4P Local · 2–15P Online</span>
+          </div>
+          <h2><a class="card-link" href="./orbit/local.html">Orbit — Space Impostor</a></h2>
+        </header>
+        <div class="content">
+          <p>Our first AI game build: a classic Among Us-style social deduction game built in one day (8 hours, 24 commits, 39 tests).</p>
+          <ul>
+            <li>Play the 2–4P shared-keyboard edition directly in your browser</li>
+            <li>Full 2–15P online server with maze walls &amp; Phantom / Scientist / Noisemaker roles</li>
+            <li>~1,055 lines of vanilla JS · Run <code>npm run dev</code> in <code>orbit/</code> for LAN/online</li>
+          </ul>
+        </div>
+        <footer>
+          <span class="cta">Play Orbit (Local) →</span>
+          <a class="source-link" href="https://github.com/zenxhunger/ethvans-game/tree/main/orbit">Source<span class="sr-only"> for Orbit</span></a>
+        </footer>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>Built by Ethan, Evan &amp; Uncle Zen</span>
+    <a href="https://github.com/zenxhunger/ethvans-game">github.com/zenxhunger/ethvans-game</a>
+  </footer>
+</body>
+</html>
