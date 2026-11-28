@@ -1,5 +1,8 @@
 # Orbit
 
+> **Play online (shared-keyboard local mode):** https://zenxhunger.github.io/ethvans-game/orbit/
+> The full 2–15 player server-authoritative multiplayer mode (computers + phones) runs locally via `npm run dev` (see Development below).
+
 A 2–15 player space impostor game. Create a room, share its link or code, and join from separate screens. Computers and mobile phones can mix in the same room, with up to fifteen players total. Each player sees only their own role and tasks. The original shared-keyboard version is available at `/local.html`.
 
 The expanded online station is 1800 × 1000 units, with Reactor, Security, Storage, Oxygen, Shields, and Cargo Bay added to the original five task rooms. Three tasks per crewmate rotate across the whole station each round; the close-up exploration view is preserved. The rooms are separated by solid walls and connected by winding corridors. Living players slide along walls; ghosts can pass through walls while staying within the station bounds. Movement updates each animation frame and small network corrections ease out smoothly; attacks, reports, and task interactions require an unobstructed passage. Other players and bodies are hidden behind walls during play. Existing positions outside the new floor plan recover to the nearest safe floor. The original local-only game keeps its classic map.
@@ -30,6 +33,6 @@ Node 22 or newer. `npm install`, then `npm run dev` serves http://localhost:8081
 
 ## Hosting
 
-The hosted Worker uses the logical D1 binding DB in `.openai/hosting.json`, with migrations generated from `db/schema.ts`. Room state uses compare-and-swap updates to avoid overwriting simultaneous inputs. Each tab holds a private seat token in sessionStorage; credentials are never part of invite links. Roles are filtered on the server. Clients batch sequenced input over HTTPS, predict their own movement immediately, reconcile server acknowledgements, and interpolate other players. Browser locks and server ownership leases prevent two windows controlling one seat. A same-origin BroadcastChannel relays shared keyboard input without sharing private seat tokens or roles. The server caps movement and uses server time for actions and cooldowns.
+The hosted Worker uses a D1 binding (`DB`), with migrations generated from `db/schema.ts`. Room state uses compare-and-swap updates to avoid overwriting simultaneous inputs. Each tab holds a private seat token in sessionStorage; credentials are never part of invite links. Roles are filtered on the server. Clients batch sequenced input over HTTPS, predict their own movement immediately, reconcile server acknowledgements, and interpolate other players. Browser locks and server ownership leases prevent two windows controlling one seat. A same-origin BroadcastChannel relays shared keyboard input without sharing private seat tokens or roles. The server caps movement and uses server time for actions and cooldowns.
 
 Site access is separate from room membership: visitors must be permitted by the Site sharing setting before an invite can open. A room code admits up to fifteen players before the round begins. There is no public room directory. Internet latency still affects remote players and actions; play is intended for small casual rooms.
