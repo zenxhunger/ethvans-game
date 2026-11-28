@@ -128,16 +128,6 @@
       transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
     }
 
-    @supports (grid-template-rows: subgrid) {
-      @media (min-width: 48rem) {
-        .card {
-          grid-row: span 4;
-          grid-template-rows: subgrid;
-          row-gap: 0;
-        }
-      }
-    }
-
     .card:has(a.card-link:hover) {
       transform: translateY(-2px);
       border-color: var(--accent);
@@ -152,6 +142,7 @@
     .card > svg {
       display: block;
       width: 100%;
+      height: auto;
       aspect-ratio: 16 / 9;
       border-bottom: 1px solid var(--border);
     }
