@@ -1,7 +1,9 @@
 # Orbit
 
-> **Play online (shared-keyboard local mode):** https://zenxhunger.github.io/ethvans-game/orbit/
-> The full 2–15 player server-authoritative multiplayer mode (computers + phones) runs locally via `npm run dev` (see Development below).
+> **Play online (full 11-room maze + Solo Preview with 3 bots + 2–15P online rooms):** https://zenxhunger.github.io/ethvans-game/orbit/
+> **Original Turn-1 classic single-screen map (2–4P shared keyboard):** https://zenxhunger.github.io/ethvans-game/orbit/local.html
+>
+> On static hosting (GitHub Pages), the host browser runs the exact same `server/engine.js` in-browser and syncs remote players over TLS WebSockets (MQTT relay) plus `BroadcastChannel` for same-browser tabs. You can also run the standalone Node server locally via `npm run dev` (see Development below).
 
 A 2–15 player space impostor game. Create a room, share its link or code, and join from separate screens. Computers and mobile phones can mix in the same room, with up to fifteen players total. Each player sees only their own role and tasks. The original shared-keyboard version is available at `/local.html`.
 

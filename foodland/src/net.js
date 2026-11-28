@@ -4,7 +4,7 @@
 // Star topology: 1 Host (P1) + up to 3 Guests (P2, P3, P4) = up to 4 players!
 
 export const MAX_ONLINE_PLAYERS = 4;
-export const PUBLIC_GAME_URL = 'https://zenxhunger.github.io/junk-food-vs-healthy-stuff/';
+export const PUBLIC_GAME_URL = 'https://zenxhunger.github.io/ethvans-game/foodland/';
 
 const TOPIC_PREFIX = 'foodland/jfhs/v1/';
 const BROKER_URLS = [

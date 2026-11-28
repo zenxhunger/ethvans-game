@@ -3,7 +3,10 @@ import {renderStation} from './renderer.js';
 import {PredictedMovement,EMPTY_INPUT} from './movement.js';
 import {LocalKeyboard,KEY_SETS} from './input.js';
 import {acquireSeatLock,savedSeatForRoom} from './seat.js';
+import {staticTransport} from './static-transport.js';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const isStaticHost=()=>location.hostname.endsWith('.github.io')||location.pathname.includes('/orbit/')||location.protocol==='file:';
+let useStatic=isStaticHost();
 let session=null,state=null,seq=0,keys={},busy=false,pending=[],viewKey='',running=false,failures=0,modal=false,lastFrame=0,chatSignature='',pollTimer,seatLock=null,lastRequest=0;
 const clientId=crypto.randomUUID(),movement=new PredictedMovement();
 const touchDevice=matchMedia('(pointer: coarse)'),stick=new TouchStick();
@@ -29,14 +32,35 @@ function home(){
   seatLock?.release();seatLock=null;keyboard.setSeat(null);movement.reset();
   document.body.dataset.phase='home';state=null;viewKey='';session=null;save();clearTimeout(pollTimer);running=false;pending=[];modal=false;$('#leave').hidden=true;$('#private-panel').hidden=true;$('#scientist-panel').hidden=true;$('#voting-clock').hidden=true;$('#kill-cooldown').hidden=true;vitalsOpen=false;$('#touch-controls').hidden=true;$('#phase').textContent='PRE-FLIGHT';$('#room-label').textContent='';$('#taskCount').textContent='—';$('#progress').style.width='0%';$('#identity').textContent='SEPARATE SCREENS. SAME GAME.';$('#action-hint').textContent='Create a room and send the invite to your friends.';connection('');updateControlGuide();
   const code=new URLSearchParams(location.search).get('room')||'';
-  panel(`<span class="tag">BRING YOUR CREW</span><h2>Play together, wherever.</h2><p>Computers and phones play in the same room. Each person opens this link on their own device, enters a name, and joins with the room code. No app download needed.</p><form id="room-form" class="room-form"><label for="name">Your name</label><input id="name" name="name" maxlength="18" autocomplete="nickname" placeholder="What should your crew call you?" required><div class="form-row"><button class="primary" id="create" type="submit">Create a room →</button></div><div class="divider">OR JOIN YOUR FRIENDS</div><label for="code">Room code</label><div class="form-row"><input id="code" name="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123" value="${esc(code.toUpperCase())}"><button class="secondary" id="join" type="button">Join room</button></div></form><p class="note">2–15 players · 1 impostor for 2–4, 2 for 5–7, 3 for 8–15<br>Computer: keyboard · Phone: touch controls<br>Each player has their own view and private role.</p>`);
-  $('#room-form').onsubmit=e=>{e.preventDefault();enter(e.submitter?.id!=='create'&&!!$('#code').value.trim())};$('#join').onclick=()=>enter(true);$('#code').addEventListener('input',e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z2-9]/g,''));
+  panel(`<span class="tag">BRING YOUR CREW</span><h2>Play together, wherever.</h2><p>11-room maze with zoomed camera, wall sightlines, and Phantom / Scientist / Noisemaker roles. Play solo with 3 bots or invite friends on computers and phones.</p><form id="room-form" class="room-form"><label for="name">Your name</label><input id="name" name="name" maxlength="18" autocomplete="nickname" placeholder="What should your crew call you?" required><div class="form-row"><button class="primary" id="solo" type="button">Solo preview (1P + 3 bots) →</button></div><div class="form-row"><button class="secondary" id="create" type="submit" style="width:100%">Create online room</button></div><div class="divider">OR JOIN YOUR FRIENDS</div><label for="code">Room code</label><div class="form-row"><input id="code" name="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123" value="${esc(code.toUpperCase())}"><button class="secondary" id="join" type="button">Join room</button></div></form><p class="note">2–15 players · 1 impostor for 2–4, 2 for 5–7, 3 for 8–15<br>Computer: keyboard · Phone: touch controls<br>Each player has their own view and private role.</p>`);
+  $('#room-form').onsubmit=e=>{e.preventDefault();enter(e.submitter?.id!=='create'&&!!$('#code').value.trim())};$('#join').onclick=()=>enter(true);$('#solo').onclick=()=>enterSolo();$('#code').addEventListener('input',e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z2-9]/g,''));
+}
+async function enterSolo(){
+  if(busy)return;const name=$('#name').value.trim()||'Explorer';
+  busy=true;error('');if($('#solo'))$('#solo').disabled=true;if($('#create'))$('#create').disabled=true;if($('#join'))$('#join').disabled=true;
+  useStatic=true;
+  try{
+    const result=await staticTransport.create(name,clientId,{soloBots:true});
+    session={code:result.state.code,token:result.token,id:result.state.me.id,solo:true};seq=result.initialSeq||0;
+    seatLock=await acquireSeatLock(session);state=result.state;movement.receive(state);save();running=true;render();
+  }catch(e){error(e.message);if($('#solo'))$('#solo').disabled=false;if($('#create'))$('#create').disabled=false;if($('#join'))$('#join').disabled=false;}
+  finally{busy=false;if(running)poll();}
 }
 async function enter(join){
   if(busy)return;const name=$('#name').value.trim(),code=$('#code').value.trim().toUpperCase();if(!name){error('Enter your name first.');$('#name').focus();return}if(join&&!/^[A-Z2-9]{6}$/.test(code)){error('Enter the six-character room code.');$('#code').focus();return}
-  busy=true;error('');$('#create').disabled=true;$('#join').disabled=true;
-  try{const response=await fetch(join?`/api/rooms/${code}/join`:'/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,clientId}),signal:AbortSignal.timeout(10000)});const result=await read(response);session={code:result.state.code,token:result.token,id:result.state.me.id};seq=0;seatLock=await acquireSeatLock(session);state=result.state;movement.receive(state);save();history.replaceState(null,'',`?room=${session.code}`);running=true;render();}
-  catch(e){error(e.message);if($('#create')){$('#create').disabled=false;$('#join').disabled=false}}
+  busy=true;error('');if($('#solo'))$('#solo').disabled=true;$('#create').disabled=true;$('#join').disabled=true;
+  useStatic=isStaticHost();
+  try{
+    let result;
+    if(useStatic){
+      result=join?await staticTransport.join(code,name,clientId):await staticTransport.create(name,clientId);
+    }else{
+      const response=await fetch(join?`/api/rooms/${code}/join`:'/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,clientId}),signal:AbortSignal.timeout(10000)});
+      result=await read(response);
+    }
+    session={code:result.state.code,token:result.token,id:result.state.me.id};seq=result.initialSeq||0;seatLock=await acquireSeatLock(session);state=result.state;movement.receive(state);save();history.replaceState(null,'',`?room=${session.code}`);running=true;render();
+  }
+  catch(e){error(e.message);if($('#solo'))$('#solo').disabled=false;if($('#create')){$('#create').disabled=false;$('#join').disabled=false}}
   finally{busy=false;if(running)poll()}
 }
 async function read(response){let data;try{data=await response.json()}catch{throw new Error('Multiplayer is unavailable here. Open the game link from the host.')}if(!response.ok){const e=new Error(data.error||'Could not connect.');e.status=response.status;e.code=data.code;throw e}return data}
@@ -46,7 +70,13 @@ async function poll(){
   lastRequest=performance.now();
   const action=pending[0]||{type:'sync',...movement.packet()};if(!action.seq)action.seq=++seq;action.clientId=clientId;save();
   try{
-    const response=await fetch(`/api/rooms/${session.code}/command`,{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${session.token}`},body:JSON.stringify(action),signal:AbortSignal.timeout(6000)});const next=await read(response);
+    let next;
+    if(useStatic||session.solo){
+      next=await staticTransport.command(session.code,session.token,action);
+    }else{
+      const response=await fetch(`/api/rooms/${session.code}/command`,{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${session.token}`},body:JSON.stringify(action),signal:AbortSignal.timeout(6000)});
+      next=await read(response);
+    }
     if(pending[0]===action)pending.shift();failures=0;connection('');state=next;movement.receive(state);seq=Math.max(seq,state.me.seq);save();
     if(action.type==='leave'){home();return}if(action.type==='chat'&&$('#chat-input')?.value.trim()===action.text)$('#chat-input').value='';if(action.type!=='sync')error('');render();
   }catch(e){
@@ -171,9 +201,12 @@ const inputTimer=setInterval(()=>{if(document.hidden)keyboard.tick(false)},250);
 const presenceTimer=setInterval(()=>{keyboard.announce();updateControlGuide();},1000);
 window.addEventListener('pagehide',()=>{
   keyboard.release();keyboard.setSeat(null);seatLock?.release();
-  if(session&&running)fetch(`/api/rooms/${session.code}/command`,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.token}`},body:JSON.stringify({type:'detach',seq:++seq,clientId})}).catch(()=>{});
+  if(session&&running){
+    if(useStatic||session.solo)staticTransport.detach(session.code,session.token,++seq,clientId);
+    else fetch(`/api/rooms/${session.code}/command`,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.token}`},body:JSON.stringify({type:'detach',seq:++seq,clientId})}).catch(()=>{});
+  }
 });
 window.addEventListener('pageshow',e=>{if(e.persisted)restoreSeat();});
 function frame(t){const dt=Math.min((t-lastFrame)/1000,.1);if(!document.hidden)keyboard.tick(document.hasFocus());renderStation(movement.rendered(dt)||state,dt);lastFrame=t;requestAnimationFrame(frame)}requestAnimationFrame(frame);
 session=savedSeatForRoom(session,new URLSearchParams(location.search).get('room'));
-if(session)restoreSeat();else home();
+if(session&&!(useStatic||session.solo))restoreSeat();else home();
