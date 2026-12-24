@@ -2,7 +2,7 @@
 
 **Play online:** https://zenxhunger.github.io/ethvans-game/
 
-A collection of browser games designed by Ethan & Evan and built with AI.
+A collection of browser games designed by two young brothers and built with AI.
 
 ## Games
 

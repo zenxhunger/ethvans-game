@@ -305,7 +305,7 @@ const HEALTHY_PANELS = [
         hasPistol: blasted,
       });
 
-      // Spinach Pistol laser blast (just like Ethan's comic!)
+      // Spinach Pistol laser blast (just like the original comic!)
       if (blasted && t < 3.1) {
         ctx.save();
         ctx.strokeStyle = '#22c55e';

@@ -1,4 +1,4 @@
-// Hand-drawn comic book renderer inspired directly by Ethan's sketchbook!
+// Hand-drawn comic book renderer inspired directly by the original sketchbook!
 // Invariants from PRODUCT.md:
 // - Healthy veggies & fruits ALWAYS wear sunglasses.
 // - Carrot King ALWAYS wears a golden crown (and sunglasses).
@@ -1146,7 +1146,7 @@ export function drawSodaKing(ctx, x, y, opts = {}) {
   ctx.lineTo(12 + facing, -4);
   ctx.stroke();
 
-  // Iconic big curly mustache (straight from Ethan's comic!)
+  // Iconic big curly mustache (straight from the original comic!)
   ctx.fillStyle = '#292524';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.2;
@@ -1232,7 +1232,7 @@ export function drawPizza(ctx, x, y, opts = {}) {
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.2;
   if (knockedOut) {
-    // X eyes just like Ethan's comic!
+    // X eyes just like the original comic!
     ctx.beginPath();
     ctx.moveTo(-9, -7); ctx.lineTo(-3, -1);
     ctx.moveTo(-3, -7); ctx.lineTo(-9, -1);
@@ -1383,7 +1383,7 @@ export function drawBurger(ctx, x, y, opts = {}) {
   ctx.restore();
 }
 
-// Angry Fries box (with golden M arch straight from Ethan's comic!)
+// Angry Fries box (with golden M arch straight from the original comic!)
 export function drawFries(ctx, x, y, opts = {}) {
   const { scale = 1, walk = 0, crying = false } = opts;
   ctx.save();
@@ -1962,7 +1962,7 @@ export function drawFoodlandBackdrop(ctx, w, h, time) {
   ctx.ellipse(0, 0, pr * 1.85, pr * 0.46, -0.09, 0.05, Math.PI - 0.05);
   ctx.stroke();
 
-  // Comic labels pointing to Healthy & Junk halves (just like Ethan's Panel 1!)
+  // Comic labels pointing to Healthy & Junk halves (just like the comic's Panel 1!)
   ctx.fillStyle = '#dcfce7';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.5;
